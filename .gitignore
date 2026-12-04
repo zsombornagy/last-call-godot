@@ -1,0 +1,6 @@
+.godot/
+.DS_Store
+*.avi
+__pycache__/
+/build/
+.venv/
