@@ -388,6 +388,24 @@ func _shots(arg: String) -> void:
 ## Measures render CPU time and whole-frame time from each still's viewpoint, vsync off.
 ## (Metal reports no GPU timings, so the frame time is the number to watch.)
 func _bench() -> void:
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--off="):
+			for f in a.get_slice("=", 1).split(","):
+				match f:
+					"sdfgi": env.sdfgi_enabled = false
+					"ssil": env.ssil_enabled = false
+					"ssr": env.ssr_enabled = false
+					"ssao": env.ssao_enabled = false
+					"glow": env.glow_enabled = false
+					"rain": weather.rain.visible = false; weather.splash.visible = false
+					"hf": for c in weather.get_children(): if c is GPUParticlesCollisionHeightField3D: c.queue_free()
+					"scatter": $Scatter.visible = false; $Scatter.process_mode = Node.PROCESS_MODE_DISABLED
+					"shadows": for l in find_children("*", "Light3D", true, false): l.shadow_enabled = false
+					"windows": RenderingServer.global_shader_parameter_set("mains_power", 0.0)
+					"post": $Post.visible = false
+					"taa": get_viewport().use_taa = false
+					"half": get_viewport().scaling_3d_scale = 0.5
+					"steam": for g in alley.find_children("Steam*", "GPUParticles3D", true, false): g.visible = false
 	state = State.SCRIPTED
 	hud.visible = false
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
@@ -413,6 +431,7 @@ func _bench() -> void:
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
 			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)])
 	total /= SHOTS.size()
+	print("process %.2f ms physics %.2f ms" % [Performance.get_monitor(Performance.TIME_PROCESS) * 1000, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000])
 	print("mean   render cpu %5.2f ms  frame %5.2f ms" % [total.x, total.y])
 	get_tree().quit()
 
