@@ -42,7 +42,7 @@ func _ready() -> void:
 
 	var hf := GPUParticlesCollisionHeightField3D.new()
 	hf.size = Vector3(24, 16, 24)
-	hf.resolution = GPUParticlesCollisionHeightField3D.RESOLUTION_512
+	hf.resolution = GPUParticlesCollisionHeightField3D.RESOLUTION_256      # re-rendered whenever you move
 	hf.follow_camera_enabled = true
 	hf.update_mode = GPUParticlesCollisionHeightField3D.UPDATE_MODE_WHEN_MOVED
 	hf.position.y = 7.5
