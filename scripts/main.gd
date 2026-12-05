@@ -257,6 +257,7 @@ func _call() -> void:
 	state = State.CALL if was == State.PLAY else was
 	hud.prompt.text = ""
 	player.speed_scale = 0.25      # the cord is short
+	player.tether_point = alley.payphone_pos
 	sound.phone.stop()
 	sound.one_shot("phone_pickup", -2)
 	await _wait(1.1)
@@ -312,6 +313,7 @@ func _call() -> void:
 		_set_mains(float(i + 1) / mains.size())
 		await _wait(0.16)
 	player.speed_scale = 1.0
+	player.tether_point = Vector3.INF
 	_ring_in = 45.0
 	if state == State.CALL:
 		state = State.PLAY
@@ -476,6 +478,15 @@ func _selftest(dir: String) -> void:
 	await _wait(2.4)
 	print("in call: ", state == State.CALL)
 	await _snap(dir + "/t4_call.png")
+	# Try to walk off towards the street with the handset
+	player.face(Vector3(0.3, 1.5, -40))
+	Input.action_press("forward")
+	Input.action_press("run")
+	await _wait(3.0)
+	Input.action_release("run")
+	Input.action_release("forward")
+	var cord := Vector2(player.global_position.x - alley.payphone_pos.x, player.global_position.z - alley.payphone_pos.z).length()
+	print("cord held: ", cord < player.tether_length + 0.05, " (", snappedf(cord, 0.01), " m from the phone)")
 	while not figure.visible:
 		await get_tree().process_frame
 		player.face(Vector3(0.3, 1.5, -40))

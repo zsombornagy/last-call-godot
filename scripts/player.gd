@@ -10,6 +10,9 @@ var enabled := false
 var ignore_mouse := false      # the self-test steers; a nudged mouse must not
 var mouse_ignored := 0
 var speed_scale := 1.0
+## While on the phone the handset cord holds you within `tether_length` of `tether_point`.
+var tether_point := Vector3.INF
+var tether_length := 2.2      # you can answer from 2 m away
 var cam: Camera3D
 var flashlight: SpotLight3D
 var _pitch := 0.0
@@ -78,6 +81,15 @@ func _physics_process(dt: float) -> void:
 	if enabled:
 		var i := Input.get_vector("left", "right", "forward", "back")
 		wish = (Basis(Vector3.UP, _yaw) * Vector3(i.x, 0, i.y)) * (RUN if Input.is_action_pressed("run") else WALK) * speed_scale
+	if tether_point != Vector3.INF:
+		var out := Vector3(global_position.x - tether_point.x, 0, global_position.z - tether_point.z)
+		var over := out.length() - tether_length
+		if over > -0.15 and wish.dot(out) > 0.0:
+			# Pulling away: the cord takes the outward part of the step
+			var n := out.normalized()
+			wish -= n * wish.dot(n)
+		if over > 0.0:
+			global_position -= out.normalized() * over
 	var h := Vector3(velocity.x, 0, velocity.z).lerp(wish, 1.0 - exp(-9.0 * dt))
 	velocity = Vector3(h.x, velocity.y - 14.0 * dt, h.z)
 	move_and_slide()
