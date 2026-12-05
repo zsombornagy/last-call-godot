@@ -19,6 +19,8 @@ const SHOTS := {
 	"up": [Vector3(0.0, 1.5, -26.0), Vector3(0.4, 9.0, -17.0), 65.0],
 	"yard": [Vector3(1.8, 1.6, -9.6), Vector3(-6.0, 1.0, -12.5), 55.0],
 	"back": [Vector3(0.3, 1.6, -33.0), Vector3(-0.2, 2.4, -10), 50.0],
+	"zenith": [Vector3(0.0, 1.6, -12.0), Vector3(0.3, 30.0, -14.0), 68.0],
+	"sign_up": [Vector3(0.0, 1.6, -12.0), Vector3(0.3, 8.0, -18.0), 68.0],
 }
 ## [seconds, from, to, look from, look to, fov]
 const CINE := [
