@@ -1,6 +1,8 @@
 shader_type spatial;
-render_mode blend_mix, depth_draw_never, cull_disabled, shadows_disabled, specular_disabled;
+render_mode blend_mix, depth_draw_never, cull_disabled, shadows_disabled, specular_disabled, vertex_lighting;
 // Soft lit steam puff. Alpha comes from noise, so it needs no texture.
+// Lit per vertex: a puff is soft anyway, and per-pixel lighting of big overlapping quads
+// right in front of the camera was the most expensive thing in the scene.
 #include "include/common.gdshaderinc"
 uniform sampler2D depth_tex : hint_depth_texture, filter_linear, repeat_disable;
 uniform float opacity = 0.2;
@@ -8,6 +10,12 @@ varying float seed;
 
 void vertex() {
 	seed = INSTANCE_CUSTOM.z * 50.0;
+	// Puffs that reach the lens are invisible anyway (see the fade below): collapse them so
+	// they cost no fill.
+	vec3 centre = (MODELVIEW_MATRIX * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+	if (-centre.z < 0.35) {
+		VERTEX = vec3(0.0);
+	}
 }
 
 void fragment() {
