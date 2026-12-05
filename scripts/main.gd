@@ -52,6 +52,8 @@ var _next_bolt := 14.0
 @onready var cine: Camera3D = $CineCam
 @onready var env: Environment = $WorldEnvironment.environment
 @onready var lens: ShaderMaterial = $Post/Lens.material
+@onready var _lens_plain: Shader = lens.shader
+var _lens_drops: Shader = preload("res://shaders/post_drops.gdshader")
 
 
 func _ready() -> void:
@@ -219,7 +221,11 @@ func _process(dt: float) -> void:
 	if cam:
 		# Drops land on the lens when you look up into the rain
 		var up := clampf((-cam.global_basis.z.y - 0.4) * 2.5, 0, 1)
-		lens.set_shader_parameter("lens_rain", up * _rain)
+		var wet := up * _rain
+		var want := _lens_drops if wet > 0.001 else _lens_plain
+		if lens.shader != want:
+			lens.shader = want
+		lens.set_shader_parameter("lens_rain", wet)
 	if state == State.PLAY:
 		hud.prompt.text = "E   Answer" if _can_answer() else ""
 		if _ring_in > 0.0:
