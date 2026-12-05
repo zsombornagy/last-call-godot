@@ -90,6 +90,9 @@ func _ready() -> void:
 		if a.begins_with("--selftest="):
 			_selftest(a.get_slice("=", 1))
 			return
+		if a == "--bench":
+			_bench()
+			return
 	_title()
 
 
@@ -377,6 +380,38 @@ func _shots(arg: String) -> void:
 			await get_tree().process_frame
 		await _snap("%s/%s.png" % [bits[0], k])
 	print("shots done, ", Engine.get_frames_per_second(), " fps")
+	get_tree().quit()
+
+
+## Measures render CPU time and whole-frame time from each still's viewpoint, vsync off.
+## (Metal reports no GPU timings, so the frame time is the number to watch.)
+func _bench() -> void:
+	state = State.SCRIPTED
+	hud.visible = false
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	var vp := get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp, true)
+	cine.make_current()
+	var total := Vector2.ZERO
+	for k in SHOTS:
+		var s: Array = SHOTS[k]
+		cine.fov = s[2]
+		cine.look_at_from_position(s[0], s[1])
+		for i in 60:
+			await get_tree().process_frame
+		var acc := Vector2.ZERO
+		var t0 := Time.get_ticks_usec()
+		for i in 120:
+			await get_tree().process_frame
+			acc.x += RenderingServer.viewport_get_measured_render_time_cpu(vp) + RenderingServer.get_frame_setup_time_cpu()
+		acc = Vector2(acc.x / 120.0, (Time.get_ticks_usec() - t0) / 120000.0)
+		total += acc
+		print("%-6s render cpu %5.2f ms  frame %5.2f ms  %4d draws  %4d objects" % [k, acc.x, acc.y,
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME),
+			RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_OBJECTS_IN_FRAME)])
+	total /= SHOTS.size()
+	print("mean   render cpu %5.2f ms  frame %5.2f ms" % [total.x, total.y])
 	get_tree().quit()
 
 
