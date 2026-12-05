@@ -4,6 +4,11 @@ extends MeshInstance3D
 
 const MAX_LIGHTS := 16
 var mat := ShaderMaterial.new()
+var _pos := PackedVector4Array()
+var _dir := PackedVector4Array()
+var _col := PackedVector4Array()
+var _all: Array[Node] = []
+var _count := -1
 
 
 func _ready() -> void:
@@ -21,12 +26,21 @@ func _process(_dt: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
-	var lights := get_tree().get_nodes_in_group("fog_lights").filter(func(l: Light3D): return l.is_visible_in_tree() and l.light_energy > 0.01)
-	lights.sort_custom(func(a, b): return a.global_position.distance_squared_to(cam.global_position) < b.global_position.distance_squared_to(cam.global_position))
-	var pos := PackedVector4Array()
-	var dir := PackedVector4Array()
-	var col := PackedVector4Array()
-	for l: Light3D in lights.slice(0, MAX_LIGHTS):
+	# The group only changes when lights are added or freed; re-fetch then, not every frame
+	var n := get_tree().get_node_count_in_group("fog_lights")
+	if n != _count:
+		_count = n
+		_all = get_tree().get_nodes_in_group("fog_lights")
+	var eye := cam.global_position
+	var lights := _all.filter(func(l: Light3D): return l.visible and l.light_energy > 0.01 and l.is_visible_in_tree())
+	if lights.size() > MAX_LIGHTS:
+		lights.sort_custom(func(a, b): return a.global_position.distance_squared_to(eye) < b.global_position.distance_squared_to(eye))
+		lights.resize(MAX_LIGHTS)
+	_pos.resize(MAX_LIGHTS)
+	_dir.resize(MAX_LIGHTS)
+	_col.resize(MAX_LIGHTS)
+	var i := 0
+	for l: Light3D in lights:
 		var p := l.global_position
 		var fwd := -l.global_basis.z.normalized()
 		var reach := 8.0
@@ -42,13 +56,11 @@ func _process(_dt: float) -> void:
 			p += fwd * 0.45
 			soft = 0.5
 		var k := l.light_color.srgb_to_linear() * l.light_energy * l.light_volumetric_fog_energy
-		pos.append(Vector4(p.x, p.y, p.z, reach))
-		dir.append(Vector4(fwd.x, fwd.y, fwd.z, c))
-		col.append(Vector4(k.r, k.g, k.b, soft))
-	mat.set_shader_parameter("light_count", pos.size())
-	pos.resize(MAX_LIGHTS)
-	dir.resize(MAX_LIGHTS)
-	col.resize(MAX_LIGHTS)
-	mat.set_shader_parameter("light_pos", pos)
-	mat.set_shader_parameter("light_dir", dir)
-	mat.set_shader_parameter("light_col", col)
+		_pos[i] = Vector4(p.x, p.y, p.z, reach)
+		_dir[i] = Vector4(fwd.x, fwd.y, fwd.z, c)
+		_col[i] = Vector4(k.r, k.g, k.b, soft)
+		i += 1
+	mat.set_shader_parameter("light_count", i)
+	mat.set_shader_parameter("light_pos", _pos)
+	mat.set_shader_parameter("light_dir", _dir)
+	mat.set_shader_parameter("light_col", _col)
