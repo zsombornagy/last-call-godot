@@ -13,6 +13,7 @@ var speed_scale := 1.0
 ## While on the phone the handset cord holds you within `tether_length` of `tether_point`.
 var tether_point := Vector3.INF
 var tether_length := 2.2      # you can answer from 2 m away
+var _safe := Transform3D.IDENTITY     # last place we stood on solid ground
 var cam: Camera3D
 var flashlight: SpotLight3D
 var _pitch := 0.0
@@ -93,6 +94,13 @@ func _physics_process(dt: float) -> void:
 	var h := Vector3(velocity.x, 0, velocity.z).lerp(wish, 1.0 - exp(-9.0 * dt))
 	velocity = Vector3(h.x, velocity.y - 14.0 * dt, h.z)
 	move_and_slide()
+
+	# Should anything ever let us through the floor, put us back where we last stood
+	if is_on_floor():
+		_safe = global_transform
+	elif global_position.y < -6.0:
+		global_transform = _safe
+		velocity = Vector3.ZERO
 
 	rotation.y = _yaw
 	var v := Vector2(get_real_velocity().x, get_real_velocity().z).length()

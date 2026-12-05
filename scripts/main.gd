@@ -497,6 +497,16 @@ func _selftest(dir: String) -> void:
 	await _wait(1.0)
 	await _snap(dir + "/t6_after.png")
 	print("back in play: ", state == State.PLAY, ", lights on: ", get_tree().get_nodes_in_group("mains").all(func(p): return p.power == 1.0))
+	# Run for the street and try to slip round the end of the wall
+	player.global_position = Vector3(0, 0.05, -36)
+	for aim in [Vector3(-12, 1.6, -41), Vector3(12, 1.6, -41), Vector3(0, 1.6, -60)]:
+		player.face(aim)
+		Input.action_press("forward")
+		Input.action_press("run")
+		await _wait(2.5)
+	Input.action_release("run")
+	Input.action_release("forward")
+	print("kept in the alley: ", player.global_position.z > -39.6 and absf(player.global_position.x) < 3.1, " ", player.global_position)
 	_pause(true)
 	for i in 4:
 		await get_tree().process_frame

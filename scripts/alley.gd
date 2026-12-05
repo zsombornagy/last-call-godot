@@ -207,7 +207,12 @@ func _buildings() -> void:
 		[Vector3(-4, 4, 0), Vector3(2, 8, 18)], [Vector3(-10, 4, -12), Vector3(2, 8, 8)],
 		[Vector3(-6, 4, -8), Vector3(6, 8, 2)], [Vector3(-6, 4, -16), Vector3(6, 8, 2)],
 		[Vector3(-4, 4, -27), Vector3(2, 8, 24)], [Vector3(4, 4, -15), Vector3(2, 8, 48)],
-		[Vector3(0, 4, -41.0), Vector3(16, 8, 0.4)], [Vector3(0, 4, 10), Vector3(8, 8, 2)],
+		# The street mouth is set dressing: stop at the kerb, across the whole width, so
+		# there is no way round the end of the side walls into the street.
+		[Vector3(0, 4, -40.0), Vector3(40, 8, 1.2)], [Vector3(0, 4, 10), Vector3(8, 8, 2)],
+		# Belt and braces: walls round the edge of the ground
+		[Vector3(0, 10, -55.5), Vector3(72, 20, 1)], [Vector3(0, 10, 15.5), Vector3(72, 20, 1)],
+		[Vector3(-35.5, 10, -20), Vector3(1, 20, 72)], [Vector3(35.5, 10, -20), Vector3(1, 20, 72)],
 	]:
 		_collider(c[0], c[1])
 
