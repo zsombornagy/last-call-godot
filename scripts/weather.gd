@@ -14,15 +14,16 @@ func _ready() -> void:
 	rain = GPUParticles3D.new()
 	rain.name = "Rain"
 	rain.amount = 9000
-	rain.lifetime = 0.9
+	rain.lifetime = 1.15
 	rain.preprocess = 1.0
 	rain.local_coords = false
 	rain.visibility_aabb = AABB(Vector3(-14, -14, -14), Vector3(28, 28, 28))
-	rain.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY
+	# rain.gdshader orients each streak itself
 	rain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	pm.emission_box_extents = Vector3(10, 1.0, 10)
+	# Tall enough that looking up shows rain coming out of the dark, not a ceiling it starts at
+	pm.emission_box_extents = Vector3(10, 2.5, 10)
 	pm.direction = Vector3(0.06, -1, 0.04)
 	pm.spread = 1.5
 	pm.initial_velocity_min = 10.5
@@ -118,5 +119,5 @@ func _process(_dt: float) -> void:
 		var ahead := -cam.global_basis.z
 		ahead.y = 0.0
 		var p := cam.global_position + ahead * 4.0
-		rain.global_position = Vector3(p.x, cam.global_position.y + 6.5, p.z)
+		rain.global_position = Vector3(p.x, cam.global_position.y + 8.0, p.z)
 		splash.global_position = Vector3(p.x, 0.015, p.z)
