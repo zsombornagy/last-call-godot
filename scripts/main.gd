@@ -216,7 +216,7 @@ func _process(dt: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam:
 		# Drops land on the lens when you look up into the rain
-		var up := clampf((-cam.global_basis.z.y - 0.12) * 2.2, 0, 1)
+		var up := clampf((-cam.global_basis.z.y - 0.4) * 2.5, 0, 1)
 		lens.set_shader_parameter("lens_rain", up * _rain)
 	if state == State.PLAY:
 		hud.prompt.text = "E   Answer" if _can_answer() else ""
