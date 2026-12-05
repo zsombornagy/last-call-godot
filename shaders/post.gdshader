@@ -8,19 +8,23 @@ uniform float grain = 0.028;
 uniform float lens_rain : hint_range(0.0, 1.0) = 0.0;
 
 vec3 lens_drops(vec2 uv, float aspect) {
-	vec2 g = uv * vec2(aspect, 1.0) * 7.0;
+	// Few, small, irregular beads that land and slide off: a hint of water, not bubbles.
+	vec2 g = uv * vec2(aspect, 1.0) * 9.0;
 	vec2 id = floor(g);
 	vec2 f = fract(g) - 0.5;
-	float t = TIME * 0.22 + hash12(id) * 10.0;
+	float t = TIME * 0.3 + hash12(id) * 10.0;
 	float cyc = floor(t);
 	float age = fract(t);
 	vec2 off = (hash22(id + cyc * 7.0) - 0.5) * 0.6;
-	float size = mix(0.05, 0.2, hash12(id + cyc * 3.0));
-	float on = step(hash12(id + cyc), 0.55 * lens_rain);
+	off.y -= age * age * 0.25;       // heavy ones start to run
+	float size = mix(0.035, 0.11, hash12(id + cyc * 3.0));
+	float on = step(hash12(id + cyc), 0.35 * lens_rain);
 	vec2 d = f - off;
-	d.y *= 0.85;
-	float m = smoothstep(size, size * 0.55, length(d)) * on * smoothstep(1.0, 0.6, age);
-	return vec3(-d / max(size, 0.01) * m * 0.035, m);
+	d.y *= mix(0.85, 0.6, age);
+	float wob = 1.0 + 0.18 * (vnoise(normalize(d + 1e-4) * 2.0 + id * 3.7) - 0.5);
+	float r = length(d) / wob;
+	float m = smoothstep(size, size * 0.6, r) * on * smoothstep(1.0, 0.55, age);
+	return vec3(-d / max(size, 0.01) * m * 0.018, m);
 }
 
 void fragment() {
