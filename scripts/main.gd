@@ -455,6 +455,7 @@ func _ending() -> void:
 	player.enabled = false
 	await hud.fade_to(1.0, 2.5)
 	sound.phone.stop()
+	hud.dot.visible = false
 	hud.title.visible = true
 	hud.title.get_child(1).text = "Thank you for playing"
 	await _wait(7.0)
