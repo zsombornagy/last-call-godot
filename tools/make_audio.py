@@ -144,11 +144,44 @@ def misc():
     drone = sum(np.sin(2 * np.pi * f * tt + p) * g for f, g, p in [(41.2, 1, 0), (43.65, 0.8, 1), (61.7, 0.5, 2), (87.3, 0.22, 3), (92.5, 0.2, 4)])
     save("dread", drone * np.sin(np.pi * np.linspace(0, 1, n)) ** 1.5 + band(noise(6), 200, 900) * np.linspace(0, 1, n) ** 3 * np.linspace(1, 0, n) * 0.6, 0.8)
 
-    for k in range(5):
-        n = int(0.34 * SR)
-        step = band(noise(0.34), 90, 420) * env(n, 0.002, 0.035) * 3
-        squelch = band(noise(0.34), 900, 5500) * (env(n, 0.012, 0.05) + np.roll(env(n, 0.01, 0.04), int(0.07 * SR)) * 0.5)
-        save(f"step_{k + 1}", step + squelch * rng.uniform(0.6, 1.1), 0.5)
+
+
+def footstep(run):
+    """A shoe on wet asphalt: heel strike, then the roll onto the toe, each with a hard
+    contact click, a dull thump through the sole, a smear of water and a few flung drops."""
+    sec = 0.42
+    n = int(sec * SR)
+    x = np.zeros(n)
+    heel_t = 0.004
+    toe_t = heel_t + (rng.uniform(0.045, 0.07) if run else rng.uniform(0.08, 0.12))
+    for at, g in [(heel_t, 1.0), (toe_t, rng.uniform(0.45, 0.65))]:
+        i = int(at * SR)
+        m = n - i
+        tt = np.arange(m) / SR
+        g *= 1.35 if run else 1.0
+        # Sole thump: a low, quickly damped resonance (shoe and slab)
+        f0 = rng.uniform(95, 140)
+        thump = np.sin(2 * np.pi * f0 * tt) * np.exp(-tt / 0.022) * 0.9
+        # Contact click: broadband, a few milliseconds, the hard grit of asphalt
+        click = band(rng.standard_normal(m), 1800, 9000) * np.exp(-tt / 0.0035) * 0.8
+        grit = (rng.random(m) > 0.985) * rng.standard_normal(m) * np.exp(-tt / 0.03) * 0.35
+        # Water pressed out from under the sole: a soft filtered swish with a slower rise
+        smear = band(rng.standard_normal(m), 700, 4200) * (1 - np.exp(-tt / 0.008)) * np.exp(-tt / (0.06 if run else 0.045)) * 0.5
+        x[i:] += (thump + click + band(grit, 2000, 8000) + smear) * g
+    # Flung droplets: short upward chirps that land a moment later
+    for _ in range(rng.integers(3, 8) if run else rng.integers(1, 4)):
+        i = int(rng.uniform(0.02, 0.25) * SR)
+        m = int(0.03 * SR)
+        tt = np.arange(m) / SR
+        f = rng.uniform(1400, 3200)
+        x[i:i + m] += np.sin(2 * np.pi * (f * tt + f * 6 * tt ** 2)) * np.exp(-tt / 0.006) * rng.uniform(0.05, 0.18)
+    return x * np.minimum(1, (n - np.arange(n)) / (0.04 * SR))
+
+
+def footsteps():
+    for k in range(8):
+        save(f"step_walk_{k + 1}", footstep(False), 0.55)
+        save(f"step_run_{k + 1}", footstep(True), 0.7)
 
 
 if __name__ == "__main__":
@@ -160,3 +193,4 @@ if __name__ == "__main__":
     handset("phone_pickup", [820, 1310, 2240])
     handset("phone_hangup", [610, 980, 1730])
     misc()
+    footsteps()
