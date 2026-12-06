@@ -8,7 +8,7 @@ A short, playable real-time rendering demo in **Godot 4.7**. It is a personal pr
 
 ![The lights go out](docs/preview.gif)
 
-**[Watch the 44-second trailer](docs/trailer.mp4)** (in-engine, 1080p60, with sound)
+**[Watch the 50-second trailer](docs/trailer.mp4)** (in-engine, 1080p60, with sound)
 
 | | |
 |---|---|
