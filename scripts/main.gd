@@ -26,6 +26,8 @@ const SHOTS := {
 	"posters": [Vector3(-1.2, 1.6, -22.4), Vector3(-3.0, 1.45, -23.6), 45.0],
 	"backdoor": [Vector3(0.5, 1.6, 4.5), Vector3(-1.5, 1.2, 9.0), 55.0],
 	"passage": [Vector3(-1.5, 1.6, 10.0), Vector3(-1.5, 1.4, 13.5), 70.0],
+	"maze": [Vector3(400 + 6 * 7.5, 1.6, -30 + 6 * 1.2), Vector3(400 + 6 * 7.5, 1.6, -30 + 6 * 8), 62.0],
+	"maze_up": [Vector3(400 + 6 * 7.5, 1.6, -30 + 6 * 1.2), Vector3(400 + 6 * 3, 14, -30 + 6 * 6), 70.0],
 	"sign_up": [Vector3(0.0, 1.6, -12.0), Vector3(0.3, 8.0, -18.0), 68.0],
 }
 ## [seconds, from, to, look from, look to, fov]
@@ -57,6 +59,7 @@ var player: Player
 var hud: Hud
 var sound: Soundscape
 var figure: Figure
+var maze: Maze
 var _photo: Camera3D
 var _photo_rot := Vector2.ZERO
 var _quality := 2
@@ -94,6 +97,15 @@ func _ready() -> void:
 	add_child(sound)
 	sound.setup(alley.payphone_pos + Vector3(0.2, 0.4, 0), Vector3(2.1, 4.7, -15.2))
 	figure = alley.build_figure()
+	maze = Maze.new()
+	maze.name = "Maze"
+	maze.position = Vector3(400, 0, -30)      # far out of sight of the alley
+	add_child(maze)
+	maze.process_mode = Node.PROCESS_MODE_PAUSABLE
+	maze.build(alley)
+	link(alley.back_passage, maze.entry)
+	for l in maze.links:
+		link(l[0], l[1])
 	weather.thunder.connect(func(delay):
 		await get_tree().create_timer(delay).timeout
 		sound.one_shot("thunder_far", -4.0, randf_range(0.9, 1.08)))
