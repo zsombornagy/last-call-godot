@@ -45,3 +45,7 @@ Shaders, scripts, neon signage and all audio (synthesised by `tools/make_audio.p
 Typeface: [Barlow Condensed](https://github.com/jpt/barlow) by The Barlow Project Authors, SIL Open Font License 1.1 (`fonts/OFL.txt`).
 
 Built with [Godot Engine](https://godotengine.org) (MIT).
+
+## Voice
+
+The caller is the macOS text-to-speech voice "Daniel", rendered by [`make_voice.py`](tools/make_voice.py) and processed into a phone line.
