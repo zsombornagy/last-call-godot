@@ -23,6 +23,7 @@ const SHOTS := {
 	"rooms": [Vector3(2.4, 2.2, -27.0), Vector3(-3.0, 4.4, -24.0), 50.0],
 	"rooms2": [Vector3(-2.2, 2.0, -5.0), Vector3(3.0, 4.5, -2.0), 55.0],
 	"shopfront": [Vector3(0.2, 1.5, -4.0), Vector3(3.0, 1.4, -6.3), 50.0],
+	"posters": [Vector3(-1.2, 1.6, -22.4), Vector3(-3.0, 1.45, -23.6), 45.0],
 	"sign_up": [Vector3(0.0, 1.6, -12.0), Vector3(0.3, 8.0, -18.0), 68.0],
 }
 ## [seconds, from, to, look from, look to, fov]

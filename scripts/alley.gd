@@ -37,6 +37,7 @@ func _ready() -> void:
 	_neon_sign()
 	_shop()
 	_steam()
+	_posters()
 	_probes()
 
 
@@ -668,6 +669,75 @@ func build_figure() -> Figure:
 	root.visible = false
 	add_child(root)
 	return root
+
+
+## A paper notice pasted to a wall, soaked through. `lines` are [text, size, gap after].
+func notice(parent: Node, xform: Transform3D, size: Vector2, lines: Array, photo := false, paper := Color(0.6, 0.59, 0.55)) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Notice"
+	root.transform = xform
+	parent.add_child(root, true)
+	var sheet := _metal(paper, 0.35, 0.0)
+	sheet.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
+	_box(Vector3(0, 0, 0.002), Vector3(size.x, size.y, 0.002), sheet, root, false)
+	var y := size.y * 0.5 - 0.04
+	if photo:
+		# A dark photocopied photo: just a head and shoulders in grey murk
+		var ph := _box(Vector3(0, y - 0.13, 0.0045), Vector3(0.16, 0.2, 0.001), _metal(Color(0.42, 0.42, 0.4), 0.5, 0.0), root, false)
+		var head := MeshInstance3D.new()
+		head.mesh = SphereMesh.new()
+		head.mesh.radius = 0.035
+		head.mesh.height = 0.08
+		head.position = Vector3(0, 0.025, 0.0015)
+		head.scale = Vector3(1, 1, 0.05)
+		head.material_override = _metal(Color(0.1, 0.1, 0.1), 0.6, 0.0)
+		ph.add_child(head)
+		var sh := _box(Vector3(0, -0.07, 0.0015), Vector3(0.12, 0.06, 0.001), head.material_override, ph, false)
+		sh.name = "Shoulders"
+		y -= 0.26
+	for l in lines:
+		var t := Label3D.new()
+		t.text = l[0]
+		t.font = load("res://fonts/BarlowCondensed-Medium.ttf")
+		t.font_size = 64
+		t.pixel_size = l[1] / 64.0
+		t.modulate = Color(0.04, 0.04, 0.05)
+		t.outline_size = 0
+		t.shaded = true
+		t.double_sided = false
+		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		t.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+		t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		t.width = (size.x - 0.05) / t.pixel_size
+		t.position = Vector3(0, y, 0.005)
+		root.add_child(t)
+		# Label3D wraps by itself; estimate how many lines it made (Barlow Condensed runs
+		# about 0.42 em a character) to know where the next one starts
+		var rows := ceili(l[0].length() * l[1] * 0.42 / (size.x - 0.05))
+		y -= l[1] * 1.2 * rows + l[2]
+	return root
+
+
+## The story on the walls: everyone who answered this phone, and when.
+func _posters() -> void:
+	var missing := func(date: String, where: String, extra: String) -> Array:
+		var l := [["MISSING", 0.07, 0.0], ["HAVE YOU SEEN HIM?", 0.028, 0.012], ["Last seen " + date + ", " + where, 0.022, 0.01]]
+		if extra != "":
+			l.append([extra, 0.02, 0.0])
+		return l
+	var left := func(z: float, y: float, tilt: float) -> Transform3D:
+		return Transform3D(Basis(Vector3.UP, PI / 2).rotated(Vector3.RIGHT, 0) * Basis(Vector3.BACK, deg_to_rad(tilt)), Vector3(-2.955, y, z))
+	var right := func(z: float, y: float, tilt: float) -> Transform3D:
+		return Transform3D(Basis(Vector3.UP, -PI / 2) * Basis(Vector3.BACK, deg_to_rad(tilt)), Vector3(2.955, y, z))
+	# The newest: right by the phone
+	notice(self, left.call(-23.4, 1.55, -2.0), Vector2(0.42, 0.6), missing.call("28 November", "late at night, using the payphone on this street.", "He told his sister it kept ringing, and that someone had to answer it."), true)
+	notice(self, left.call(-23.95, 1.45, 3.0), Vector2(0.42, 0.6), missing.call("28 November", "late at night, using the payphone on this street.", ""), true)
+	notice(self, right.call(-19.6, 1.6, 1.5), Vector2(0.42, 0.6), missing.call("19 August", "near the inn.", "Please call. We just want to know."), true, Color(0.56, 0.54, 0.46))
+	notice(self, right.call(-0.3, 1.5, -1.0), Vector2(0.42, 0.6), missing.call("3 March", "on her way home from work.", ""), true, Color(0.5, 0.47, 0.38))
+	notice(self, left.call(-35.2, 1.5, 2.5), Vector2(0.42, 0.6), missing.call("28 November", "using the payphone on this street.", ""), true)
+	# On the phone itself
+	notice(get_node("Payphone"), _at(-0.36, 1.62, 0.06), Vector2(0.2, 0.09),
+		[["THIS TELEPHONE DOES NOT ACCEPT INCOMING CALLS", 0.016, 0.0]], false, Color(0.85, 0.78, 0.3))
 
 
 func _probes() -> void:
