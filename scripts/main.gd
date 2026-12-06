@@ -799,9 +799,25 @@ func _trailer() -> void:
 	while not figure.visible:
 		await get_tree().process_frame
 	create_tween().tween_property(cine, "fov", 24.0, 5.5).set_trans(Tween.TRANS_SINE)
-	await _wait(3.4)
+	await _wait(4.7)
+	# "Run." Cut to the shutter behind, rolling up on the lit passage
+	cine.fov = 44
+	cine.look_at_from_position(Vector3(1.4, 1.25, 0.5), Vector3(-1.5, 1.4, 9.0))
+	var push := create_tween()
+	push.tween_method(func(k: float): cine.look_at_from_position(Vector3(1.4, 1.25, 0.5).lerp(Vector3(0.6, 1.3, 3.0), k), Vector3(-1.5, 1.4, 9.0)), 0.0, 1.0, 3.6)
+	await _wait(3.6)
+	# And where it leads
 	hud.fade.color.a = 1.0
-	await _wait(0.8)
+	_reset_alley()
+	var route := maze.path_to_phone
+	var eye := Vector3(0, 1.6, 0)
+	cine.fov = 58
+	hud.fade_to(0.0, 0.6)
+	var walk := create_tween()
+	walk.tween_method(func(k: float): cine.look_at_from_position(route[0].lerp(route[1], k) + eye, route[2] + eye + Vector3(0, 0.3, 0)), 0.0, 1.0, 5.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	await _wait(4.4)
+	await hud.fade_to(1.0, 0.6)
+	await _wait(0.6)
 	hud.title.visible = true
 	hud.title.get_child(1).visible = false
 	await _wait(3.0)
