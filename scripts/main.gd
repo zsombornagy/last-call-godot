@@ -134,6 +134,55 @@ func _ready() -> void:
 		if a == "--bench":
 			_bench()
 			return
+	if has_meta("deferred_start"):
+		return      # the loading screen warms the shaders up, then calls begin()
+	_title()
+
+
+## Show every viewpoint behind the loading screen until the GPU stops compiling pipelines
+## for it, so first sight of each place doesn't stutter. `report(done, total, compiled)`.
+func warm_up(report: Callable) -> void:
+	state = State.SCRIPTED
+	hud.visible = false
+	cine.make_current()
+	var views := SHOTS.keys()
+	var compiled := 0
+	for i in views.size():
+		var s: Array = SHOTS[views[i]]
+		cine.fov = s[2]
+		cine.look_at_from_position(s[0], s[1])
+		# Variants that only appear later: the torch, a lightning flash
+		player.flashlight.visible = i % 2 == 1
+		weather._set_flash(0.4 if i == 1 else 0.0)
+		var before := _pipelines()
+		var last := before
+		var quiet := 0
+		var frames := 0
+		while quiet < 3 and frames < 300:
+			await RenderingServer.frame_post_draw
+			frames += 1
+			var now := _pipelines()
+			quiet = quiet + 1 if now == last else 0
+			last = now
+		compiled += last - before
+		report.call(i + 1, views.size(), compiled)
+	player.flashlight.visible = false
+	weather._set_flash(0.0)
+	print("warm-up compiled ", compiled, " pipelines")
+
+
+func _pipelines() -> int:
+	var n := 0
+	for k in [RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_CANVAS, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH,
+			RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW,
+			RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION]:
+		n += RenderingServer.get_rendering_info(k)
+	return n
+
+
+## Called by the loading screen once it is done.
+func begin() -> void:
+	hud.visible = true
 	_title()
 
 
