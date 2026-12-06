@@ -42,6 +42,8 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--loadshots="):
 			snaps = a.get_slice("=", 1)
+		elif a == "--loadtimes":
+			pass
 		elif a.begins_with("--"):
 			_direct()
 			return
@@ -107,12 +109,12 @@ func _build_ui() -> void:
 	spaced.base_font = LIGHT
 	spaced.spacing_glyph = 10
 	title.add_theme_font_override("font", spaced)
-	_pin(title, Vector2(104, -300))
+	_pin(title, Vector2(104, -316))
 	_status = _label("Loading", MEDIUM, 30, layer)
-	_pin(_status, Vector2(108, -168))
+	_pin(_status, Vector2(108, -186))
 	_note = _label("First launch: your graphics driver is compiling every shader once. Later launches take seconds.", MEDIUM, 24, layer)
 	_note.modulate.a = 0.0
-	_pin(_note, Vector2(108, -122))
+	_pin(_note, Vector2(108, -108))
 	_track = ColorRect.new()
 	_track.color = Color(INK, 0.18)
 	layer.add_child(_track)
@@ -127,7 +129,7 @@ func _build_ui() -> void:
 	_percent.anchor_bottom = 1.0
 	_percent.offset_left = -300
 	_percent.offset_right = -104
-	_percent.offset_top = -168
+	_percent.offset_top = -186
 	if not _slides.is_empty():
 		_show_slide(0, 0.0)
 
@@ -179,7 +181,8 @@ func _process(dt: float) -> void:
 		_show_slide(_slide, FADE)
 	_shown = lerpf(_shown, _target, 1.0 - exp(-6.0 * dt))
 	var vp := get_viewport_rect().size
-	_track.position = Vector2(104, vp.y - 118 - 24)
+	# Under the status line (which ends ~146 px up), above the note (from 108 px up)
+	_track.position = Vector2(104, vp.y - 128)
 	_track.size = Vector2(vp.x - 208, 3)
 	_fill.position = _track.position
 	_fill.size = Vector2(_track.size.x * _shown, 3)
@@ -216,6 +219,7 @@ func _run() -> void:
 		_set_progress(LOAD_SHARE * 0.85 * sum / paths.size())
 		await get_tree().process_frame
 
+	print("loaded at ", Time.get_ticks_msec(), " ms")
 	_set_progress(LOAD_SHARE * 0.88, "Building the streets")
 	for i in 2:
 		await get_tree().process_frame
@@ -225,16 +229,26 @@ func _run() -> void:
 	get_tree().root.add_child(main)
 	get_tree().current_scene = main
 	_set_progress(LOAD_SHARE)
+	print("built at ", Time.get_ticks_msec(), " ms")
 
 	# Shader warm-up: a first launch is slow here, so say why
 	var t0 := Time.get_ticks_msec()
 	_status.text = "Preparing shaders"
-	await main.warm_up(func(done: int, total: int, compiled: int):
-		_set_progress(LOAD_SHARE + (1.0 - LOAD_SHARE) * done / float(total))
-		if compiled > 0 and Time.get_ticks_msec() - t0 > 2500 and _note.modulate.a == 0.0:
+	var worst := [0, Time.get_ticks_msec()]
+	await main.warm_up(func(fraction: float, compiled: int):
+		_set_progress(LOAD_SHARE + (1.0 - LOAD_SHARE) * fraction)
+		var now := Time.get_ticks_msec()
+		worst[0] = maxi(worst[0], now - worst[1])
+		worst[1] = now
+		if compiled > 20 and now - t0 > 2500 and _note.modulate.a == 0.0:
 			create_tween().tween_property(_note, "modulate:a", 0.75, 0.8))
+	if OS.get_cmdline_user_args().has("--loadtimes"):
+		print("longest frame during warm-up: ", worst[0], " ms")
 	_set_progress(1.0, "Ready")
 	print("loading screen done at ", Time.get_ticks_msec(), " ms")
+	if OS.get_cmdline_user_args().has("--loadtimes"):
+		get_tree().quit()
+		return
 	await get_tree().create_timer(0.6).timeout
 	_done = true      # no more slides: the next one would fade itself back in over the game
 	var tw := create_tween().set_parallel()
