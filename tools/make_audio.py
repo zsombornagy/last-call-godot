@@ -178,6 +178,27 @@ def footstep(run):
     return x * np.minimum(1, (n - np.arange(n)) / (0.04 * SR))
 
 
+def shutter():
+    """A roller shutter going up: a ratchet of slat clatter over a motorless rumble."""
+    sec = 2.8
+    n = int(sec * SR)
+    tt = t(sec)
+    rumble = band(noise(sec), 60, 400) * np.sin(np.pi * np.minimum(tt / sec, 1)) ** 0.5 * 0.6
+    x = rumble
+    at = 0.05
+    while at < sec - 0.2:
+        i = int(at * SR)
+        m = int(0.05 * SR)
+        f = rng.uniform(700, 1600)
+        tk = np.arange(m) / SR
+        x[i:i + m] += (np.sin(2 * np.pi * f * tk) + band(rng.standard_normal(m), 1500, 7000) * 0.8) * np.exp(-tk / 0.008) * rng.uniform(0.4, 1)
+        at += rng.uniform(0.045, 0.075) * (1 + 0.6 * at / sec)
+    i = int((sec - 0.25) * SR)
+    m = n - i
+    x[i:] += np.sin(2 * np.pi * 85 * np.arange(m) / SR) * np.exp(-np.arange(m) / SR / 0.06) * 2   # stop clunk
+    save("shutter", x, 0.8)
+
+
 def footsteps():
     for k in range(8):
         save(f"step_walk_{k + 1}", footstep(False), 0.55)
@@ -194,3 +215,4 @@ if __name__ == "__main__":
     handset("phone_hangup", [610, 980, 1730])
     misc()
     footsteps()
+    shutter()
