@@ -19,7 +19,9 @@ var flashlight: SpotLight3D
 var _pitch := 0.0
 var _yaw := 0.0
 var _bob := 0.0
-var _steps: Array[AudioStream] = []
+var _walk_steps: Array[AudioStream] = []
+var _run_steps: Array[AudioStream] = []
+var _last_clip: AudioStream
 var _foot: AudioStreamPlayer3D
 var _last_step := 0
 
@@ -54,8 +56,11 @@ func _ready() -> void:
 	_foot = AudioStreamPlayer3D.new()
 	_foot.volume_db = -9
 	add_child(_foot)
-	for i in 5:
-		_steps.append(load("res://audio/step_%d.wav" % (i + 1)))
+	_foot.position.y = 0.05
+	_foot.unit_size = 3.0
+	for i in 8:
+		_walk_steps.append(load("res://audio/step_walk_%d.wav" % (i + 1)))
+		_run_steps.append(load("res://audio/step_run_%d.wav" % (i + 1)))
 
 
 func face(point: Vector3) -> void:
@@ -106,17 +111,27 @@ func _physics_process(dt: float) -> void:
 	rotation.y = _yaw
 	var v := Vector2(get_real_velocity().x, get_real_velocity().z).length()
 	if is_on_floor():
-		_bob += v * dt * 1.55
+		# Half a bob cycle per step. Strides lengthen as you speed up: about two steps a
+		# second walking, under three running, which is what feet actually do.
+		var stride := lerpf(1.0, 1.45, clampf((v - WALK) / (RUN - WALK), 0, 1))
+		_bob += v * dt * PI / stride
 	var amt := clampf(v / RUN, 0, 1)
 	cam.rotation.x = _pitch + sin(_bob * 2.0) * 0.0035 * amt
 	cam.rotation.z = sin(_bob) * 0.004 * amt
 	cam.position = Vector3(sin(_bob) * 0.028 * amt, 1.64 - absf(sin(_bob)) * 0.045 * amt, 0)
-	var step := int(_bob / PI)
+	var step := int((_bob - 0.4 * PI) / PI)      # land just before the head dips lowest
 	if step != _last_step:
 		_last_step = step
-		_foot.stream = _steps.pick_random()
-		_foot.pitch_scale = randf_range(0.9, 1.1)
-		_foot.play()
+		if v > 0.3:
+			var pool := _run_steps if v > (WALK + RUN) * 0.5 else _walk_steps
+			var clip: AudioStream = pool.pick_random()
+			while clip == _last_clip:
+				clip = pool.pick_random()
+			_last_clip = clip
+			_foot.stream = clip
+			_foot.pitch_scale = randf_range(0.93, 1.07)
+			_foot.volume_db = -11.0 + 6.0 * clampf(v / RUN, 0, 1) + randf_range(-1.5, 1.5)
+			_foot.play()
 
 
 func _process(dt: float) -> void:
