@@ -146,10 +146,14 @@ func _ground() -> void:
 ## One wall run. `rows` is bottom to top; each row lists cell names, repeated to fill `cols`.
 ## Local +X runs along the wall and the facade faces local +Z.
 func _facade(id: String, origin: Vector3, yaw: float, cols: int, rows: Array, skip := [], open := []) -> void:
+	facade_into(self, id, origin, yaw, cols, rows, skip, open)
+
+
+func facade_into(parent: Node, id: String, origin: Vector3, yaw: float, cols: int, rows: Array, skip := [], open := []) -> void:
 	var root := Node3D.new()
 	root.name = "Facade"
 	root.transform = _at(origin.x, origin.y, origin.z, yaw)
-	add_child(root, true)
+	parent.add_child(root, true)
 	for r in rows.size():
 		var row: Array = rows[r]
 		for c in cols:
@@ -311,10 +315,17 @@ func _props() -> void:
 
 
 func _payphone() -> void:
+	var root := build_payphone(self, _at(-3, 0, payphone_pos.z, 90))
+	phone_light = root.get_node("PhoneLight")
+	_collider(Vector3(-2.65, 1.2, payphone_pos.z), Vector3(0.7, 2.4, 1.2))
+
+
+## A half booth against a wall. `xform` sits at the wall face, facing out along +Z.
+func build_payphone(parent: Node, xform: Transform3D) -> Node3D:
 	var root := Node3D.new()
 	root.name = "Payphone"
-	root.transform = _at(-3, 0, payphone_pos.z, 90)
-	add_child(root)
+	root.transform = xform
+	parent.add_child(root, true)
 	var steel := _metal(Color(0.3, 0.34, 0.33), 0.42, 0.55)
 	var glass := StandardMaterial3D.new()
 	glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -343,18 +354,17 @@ func _payphone() -> void:
 	txt.material_override = _metal(Color(0.01, 0.03, 0.035), 0.5, 0.0)
 	root.add_child(txt)
 	kit.spawn(root, "korean_public_payphone_01", _at(0.05, 1.0, 0.17))
-	_collider(Vector3(-2.65, 1.2, payphone_pos.z), Vector3(0.7, 2.4, 1.2))
 
-	phone_light = Practical.new()
-	phone_light.name = "PhoneLight"
-	phone_light.flicker = Practical.Flicker.FLUORESCENT
-	phone_light.on_mains = false
-	phone_light.position = Vector3(0, 2.27, 0.38)
-	root.add_child(phone_light)
+	var lamp := Practical.new()
+	lamp.name = "PhoneLight"
+	lamp.flicker = Practical.Flicker.FLUORESCENT
+	lamp.on_mains = false
+	lamp.position = Vector3(0, 2.27, 0.38)
+	root.add_child(lamp)
 	var tube_mat := _metal(Color.WHITE, 0.3, 0.0)
-	_box(Vector3.ZERO, Vector3(0.95, 0.03, 0.12), tube_mat, phone_light, false)
-	phone_light.add_glow_material(tube_mat, TUBE, 7.0)
-	phone_light.add_glow_material(panel, TUBE, 0.9)
+	_box(Vector3.ZERO, Vector3(0.95, 0.03, 0.12), tube_mat, lamp, false)
+	lamp.add_glow_material(tube_mat, TUBE, 7.0)
+	lamp.add_glow_material(panel, TUBE, 0.9)
 	var sp := SpotLight3D.new()
 	sp.position = Vector3(0, 0, 0.12)
 	sp.rotation_degrees = Vector3(-80, 180, 0)
@@ -365,14 +375,15 @@ func _payphone() -> void:
 	sp.light_size = 0.15
 	sp.shadow_enabled = true
 	sp.light_volumetric_fog_energy = 0.9
-	phone_light.add_light(sp)
+	lamp.add_light(sp)
 	var om := OmniLight3D.new()
 	om.position = Vector3(0, -0.45, 0.35)
 	om.omni_range = 3.2
 	om.light_color = TUBE
 	om.light_energy = 0.5
 	om.light_specular = 0.1
-	phone_light.add_light(om)
+	lamp.add_light(om)
+	return root
 
 
 ## The way out at the dead end: a roller shutter, and behind it the passage. The shutter
@@ -412,12 +423,13 @@ func close_shutter() -> void:
 	_shutter_body.get_child(0).disabled = false
 
 
-func _wall_lamp(x: float, y: float, z: float, yaw: float, colour: Color, energy: float, rng := 12.0) -> Practical:
+func _wall_lamp(x: float, y: float, z: float, yaw: float, colour: Color, energy: float, rng := 12.0, parent: Node = self, mains := true) -> Practical:
 	var p := Practical.new()
 	p.name = "BarnLight"
 	p.flicker = Practical.Flicker.SODIUM
+	p.on_mains = mains
 	p.transform = _at(x, y, z, yaw)
-	add_child(p, true)
+	parent.add_child(p, true)
 	_box(Vector3(0, 0.1, 0.25), Vector3(0.05, 0.05, 0.55), _metal(Color(0.04, 0.04, 0.04)), p)
 	var model := kit.spawn(p, "security_light", _at(0, 0, 0.6, 180))
 	for mi in model.get_children():
