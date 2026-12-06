@@ -139,23 +139,62 @@ func _ready() -> void:
 	_title()
 
 
-## Show every viewpoint behind the loading screen until the GPU stops compiling pipelines
-## for it, so first sight of each place doesn't stutter. `report(done, total, compiled)`.
+## Compile shaders behind the loading screen so first sight of each place doesn't stutter.
+## `report(fraction, compiled)` is called every frame.
+##
+## Showing the whole alley at once asks the driver for ~200 pipelines in one frame, which
+## freezes the screen for many seconds on a first launch. So everything is hidden, then
+## brought back a few materials at a time, as many per frame as keeps frames short, before
+## the camera visits every viewpoint to catch what the first one couldn't see.
 func warm_up(report: Callable) -> void:
 	state = State.SCRIPTED
 	hud.visible = false
 	cine.make_current()
 	var views := SHOTS.keys()
-	var compiled := 0
+	var first: Array = SHOTS[views[0]]
+	cine.fov = first[2]
+	cine.look_at_from_position(first[0], first[1])
+	var start := _pipelines()
+
+	# Phase 1: reveal by material
+	var groups := {}
+	for g: GeometryInstance3D in find_children("*", "GeometryInstance3D", true, false):
+		if not g.is_visible_in_tree():
+			continue
+		var key: Variant = g.material_override
+		if key == null and g is MeshInstance3D and g.mesh:
+			key = g.get_surface_override_material(0) if g.get_surface_override_material_count() > 0 and g.get_surface_override_material(0) else g.mesh
+		elif key == null and g is MultiMeshInstance3D and g.multimesh:
+			key = g.multimesh.mesh
+		if key == null:
+			key = g.get_class()
+		if not groups.has(key):
+			groups[key] = []
+		groups[key].append(g)
+		g.visible = false
+	var keys := groups.keys()
+	var shown := 0
+	var batch := 1
+	while shown < keys.size():
+		var t0 := Time.get_ticks_msec()
+		for k in range(shown, mini(shown + batch, keys.size())):
+			for g in groups[keys[k]]:
+				g.visible = true
+		shown = mini(shown + batch, keys.size())
+		await RenderingServer.frame_post_draw
+		var ms := Time.get_ticks_msec() - t0
+		# Grow the batch while frames are quick; back off when the driver is busy
+		batch = clampi(batch * 2 if ms < 50 else (batch / 2 if ms > 150 else batch), 1, 64)
+		report.call(0.6 * shown / keys.size(), _pipelines() - start)
+
+	# Phase 2: every viewpoint, with the torch and a lightning flash for some
 	for i in views.size():
 		var s: Array = SHOTS[views[i]]
 		cine.fov = s[2]
 		cine.look_at_from_position(s[0], s[1])
-		# Variants that only appear later: the torch, a lightning flash
 		player.flashlight.visible = i % 2 == 1
 		weather._set_flash(0.4 if i == 1 else 0.0)
-		var before := _pipelines()
-		var last := before
+		var last := _pipelines()
 		var quiet := 0
 		var frames := 0
 		while quiet < 3 and frames < 300:
@@ -164,11 +203,13 @@ func warm_up(report: Callable) -> void:
 			var now := _pipelines()
 			quiet = quiet + 1 if now == last else 0
 			last = now
-		compiled += last - before
-		report.call(i + 1, views.size(), compiled)
+			report.call(0.6 + 0.4 * (i + 0.5) / views.size(), _pipelines() - start)
+		if OS.get_cmdline_user_args().has("--loadtimes"):
+			print("  warm %-10s %3d frames  at %d ms" % [views[i], frames, Time.get_ticks_msec()])
+	report.call(1.0, _pipelines() - start)
 	player.flashlight.visible = false
 	weather._set_flash(0.0)
-	print("warm-up compiled ", compiled, " pipelines")
+	print("warm-up compiled ", _pipelines() - start, " pipelines, revealing ", keys.size(), " material groups")
 
 
 func _pipelines() -> int:
