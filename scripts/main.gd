@@ -7,7 +7,7 @@ extends Node3D
 ##   --selftest=DIR            walk to the phone, take the call, save stills, quit
 ##   --quality=0..3            start at a quality level
 
-enum State { TITLE, PLAY, CALL, PHOTO, SCRIPTED }
+enum State { TITLE, PLAY, CALL, CHASE, MAZE, LAST_CALL, ENDING, PHOTO, SCRIPTED }
 
 ## name: [from, look at, fov]
 const SHOTS := {
@@ -54,6 +54,8 @@ const LINES := {
 	"yours": "It's your phone now.",
 }
 
+const START := Transform3D(Basis.IDENTITY, Vector3(0.2, 0.05, 4.5))
+
 var state := State.TITLE
 var player: Player
 var hud: Hud
@@ -65,6 +67,8 @@ var _photo_rot := Vector2.ZERO
 var _quality := 2
 var _rain := 1.0
 var _ring_in := 0.0
+var _ring_at := Vector3.ZERO         # the phone that is ringing now (alley or maze)
+var _resume := State.PLAY            # what photo mode returns to
 var _next_bolt := 14.0
 var _portals: Array[Dictionary] = []
 
@@ -86,8 +90,9 @@ func _ready() -> void:
 	player = Player.new()
 	player.process_mode = Node.PROCESS_MODE_PAUSABLE
 	add_child(player)
-	player.global_position = Vector3(0.2, 0.05, 4.5)
+	player.global_position = START.origin
 	player.face(Vector3(0, 1.7, -20))
+	player.teleported.connect(_on_teleported)
 	hud = Hud.new()
 	add_child(hud)
 	hud.resume.connect(_pause.bind(false))
@@ -97,6 +102,8 @@ func _ready() -> void:
 	add_child(sound)
 	sound.setup(alley.payphone_pos + Vector3(0.2, 0.4, 0), Vector3(2.1, 4.7, -15.2))
 	figure = alley.build_figure()
+	figure.vanished.connect(_on_figure_vanished)
+	_ring_at = alley.payphone_pos + Vector3(0.15, 0, 0)
 	maze = Maze.new()
 	maze.name = "Maze"
 	maze.position = Vector3(400, 0, -30)      # far out of sight of the alley
@@ -225,10 +232,12 @@ func _input(e: InputEvent) -> void:
 		hud.fps.visible = not hud.fps.visible
 	elif get_tree().paused:
 		return
-	elif e.is_action_pressed("photo") and state != State.CALL:
+	elif e.is_action_pressed("photo") and state in [State.PLAY, State.CHASE, State.MAZE, State.PHOTO]:
 		_photo_mode(state != State.PHOTO)
 	elif e.is_action_pressed("use") and state == State.PLAY and _can_answer():
 		_call()
+	elif e.is_action_pressed("use") and state == State.MAZE and _can_answer():
+		_last_call()
 	elif state == State.PHOTO:
 		_photo_input(e)
 
@@ -240,7 +249,7 @@ func _pause(on: bool) -> void:
 
 
 func _can_answer() -> bool:
-	var to := alley.payphone_pos + Vector3(0.15, 0.4, 0) - player.cam.global_position
+	var to := _ring_at + Vector3(0, 0.4, 0) - player.cam.global_position
 	return sound.phone.playing and to.length() < 2.0 and to.normalized().dot(-player.cam.global_basis.z) > 0.8
 
 
@@ -256,13 +265,15 @@ func _process(dt: float) -> void:
 		if lens.shader != want:
 			lens.shader = want
 		lens.set_shader_parameter("lens_rain", wet)
-	if state == State.PLAY:
+	if state in [State.PLAY, State.MAZE]:
 		hud.prompt.text = "E   Answer" if _can_answer() else ""
 		if _ring_in > 0.0:
 			_ring_in -= dt
 			if _ring_in <= 0.0:
 				sound.phone.play()
-	if state in [State.TITLE, State.PLAY]:
+	if state == State.CHASE and figure.visible:
+		figure.walk_to = player.global_position
+	if state in [State.TITLE, State.PLAY, State.CHASE, State.MAZE]:
 		_next_bolt -= dt
 		if _next_bolt < 0.0 and _rain > 0.3:
 			_next_bolt = randf_range(16, 38)
@@ -325,33 +336,137 @@ func _call() -> void:
 	weather.strike(1.0)
 	sound.one_shot("thunder_near", 0.0)
 	await _wait(0.55)
-	await _say("run")
-	alley.mouth_light.power = 0.0
-	figure.vanish()
-	sound.one_shot("phone_hangup", -2)
-	alley.phone_light.power = 1.0
-	await _wait(2.6)
-
-	# Power returns as if nothing happened
-	mains.reverse()
-	sound.neon.play()
-	sound.city.volume_db = -17.0
-	for i in mains.size():
-		mains[i].power = 1.0
-		sound.one_shot_at("power_up", mains[i].global_position, 0.0, randf_range(0.95, 1.1))
-		_set_mains(float(i + 1) / mains.size())
-		await _wait(0.16)
+	await _say("run", -0.6)
+	# The cord goes slack; behind you, the shutter goes up
 	player.speed_scale = 1.0
 	player.tether_point = Vector3.INF
-	_ring_in = 45.0
+	sound.one_shot_at("shutter", Vector3(-1.5, 1.5, 9.0), 6.0)
+	alley.open_shutter()
+	await _say("shutter")
+	sound.one_shot("phone_hangup", -2)
+	alley.phone_light.power = 1.0
 	if state == State.CALL:
-		state = State.PLAY
+		state = State.CHASE
+		figure.walk_speed = 1.2
+		hud.prompt.text = ""
+		await _wait(1.5)
+		if state == State.CHASE and not player.flashlight.visible:
+			hud.say("F   Flashlight", 2.5)
+
+
+## The figure has gone. In the chase that means it reached you (or your torch found it).
+func _on_figure_vanished() -> void:
+	if state != State.CHASE:
+		return
+	var near := figure.global_position.distance_to(player.global_position) < figure.keep_away + 1.0
+	if near:
+		_caught()
+
+
+## It caught you: black, and the night starts over.
+func _caught() -> void:
+	state = State.SCRIPTED
+	player.enabled = false
+	hud.fade.color.a = 1.0
+	sound.one_shot("thunder_near", 2.0, 0.8)
+	sound.dread.stop()
+	await _wait(2.5)
+	_reset_alley()
+	player.global_transform = START
+	player.face(Vector3(0, 1.7, -20))
+	player.enabled = true
+	state = State.PLAY
+	hud.fade_to(0.0, 2.0)
+	await _wait(1.5)
+	hud.say("It's ringing again.", 2.5)
+	sound.phone.play()
+
+
+## Back to how the night began: power on, shutter down, figure gone, phone on the wall.
+func _reset_alley() -> void:
+	figure.watch = false
+	figure.vanish()
+	figure.watch = true
+	alley.mouth_light.power = 0.0
+	alley.close_shutter()
+	var mains := get_tree().get_nodes_in_group("mains")
+	for m in mains:
+		m.power = 1.0
+	_set_mains(1.0)
+	sound.neon.play()
+	sound.city.volume_db = -17.0
+	sound.phone.global_position = alley.payphone_pos + Vector3(0.2, 0.4, 0)
+	_ring_at = alley.payphone_pos + Vector3(0.15, 0, 0)
+
+
+func _on_teleported(_by: Transform3D) -> void:
+	var in_maze := player.global_position.x > 200.0
+	if in_maze and state in [State.CHASE, State.PLAY]:
+		_enter_maze()
+	elif not in_maze and state == State.MAZE:
+		state = State.PLAY      # wandered back to the alley; the maze phone keeps ringing
+
+
+## Through the passage. Behind you the alley quietly puts itself back; ahead, a phone rings.
+func _enter_maze() -> void:
+	var first := state == State.CHASE
+	state = State.MAZE
+	if first:
+		_reset_alley()
+		sound.phone.stop()
+	_ring_at = maze.phone_pos
+	sound.phone.global_position = maze.phone_pos + Vector3(0, 0.4, 0)
+	sound.phone.unit_size = 9.0
+	await _wait(2.0)
+	if state == State.MAZE:
+		sound.phone.play()
+
+
+## The phone at the end of the maze, and the end of the night.
+func _last_call() -> void:
+	state = State.LAST_CALL
+	hud.prompt.text = ""
+	player.speed_scale = 0.25
+	player.tether_point = maze.phone_pos
+	sound.phone.stop()
+	sound.one_shot("phone_pickup", -2)
+	await _wait(1.1)
+	# The maze goes dark lamp by lamp while he talks
+	var lamps := get_tree().get_nodes_in_group("fog_lights").filter(func(l): return l.global_position.x > 200.0 and l.get_parent() is Practical and l.get_parent() != maze.phone_light)
+	var keys := ["still_running", "every_street", "posters", "same", "someone", "thanks", "yours"]
+	for i in keys.size():
+		await _say(keys[i], 0.5)
+		if i >= 2 and not lamps.is_empty():
+			var l: Light3D = lamps.pop_back()
+			l.get_parent().power = 0.0
+			sound.one_shot_at("power_down", l.global_position, 0.0, randf_range(0.85, 1.0))
+	sound.one_shot("phone_hangup", -2)
+	maze.phone_light.power = 0.0
+	sound.dread.play()
+	await _wait(3.0)
+	# And then, of course
+	sound.phone.play()
+	await _wait(2.6)
+	_ending()
+
+
+func _ending() -> void:
+	state = State.ENDING
+	player.enabled = false
+	await hud.fade_to(1.0, 2.5)
+	sound.phone.stop()
+	hud.title.visible = true
+	hud.title.get_child(1).text = "Thank you for playing"
+	await _wait(7.0)
+	get_tree().reload_current_scene()
 
 
 # --- photo mode -------------------------------------------------------------
 
 func _photo_mode(on: bool) -> void:
-	state = State.PHOTO if on else State.PLAY
+	if on:
+		_resume = state
+	state = State.PHOTO if on else _resume
 	player.enabled = not on
 	hud.visible = not on
 	if not on:
@@ -415,7 +530,7 @@ func _portal_step() -> void:
 
 
 func _physics_process(dt: float) -> void:
-	if state in [State.PLAY, State.CALL] and not get_tree().paused:
+	if state in [State.PLAY, State.CALL, State.CHASE, State.MAZE] and not get_tree().paused:
 		_portal_step()
 	if state != State.PHOTO or get_tree().paused:
 		return
@@ -554,7 +669,18 @@ func _selftest(dir: String) -> void:
 		await get_tree().process_frame
 	await _wait(1.0)
 	await _snap(dir + "/t6_after.png")
-	print("back in play: ", state == State.PLAY, ", lights on: ", get_tree().get_nodes_in_group("mains").all(func(p): return p.power == 1.0))
+	print("chased: ", state == State.CHASE, ", shutter open: ", alley._shutter_body.get_child(0).disabled)
+	# Stand and let it come
+	player.global_position = Vector3(0.5, 0.05, -24)
+	player.face(figure.global_position + Vector3(0, 1.5, 0))
+	guard = 0.0
+	while state == State.CHASE and guard < 20.0:
+		await get_tree().process_frame
+		guard += get_process_delta_time()
+	while state != State.PLAY:
+		await get_tree().process_frame
+	await _wait(2.0)
+	print("caught and reset: ", player.global_position.distance_to(START.origin) < 0.5, ", ringing again: ", sound.phone.playing)
 	# Run for the street and try to slip round the end of the wall
 	player.global_position = Vector3(0, 0.05, -36)
 	for aim in [Vector3(-12, 1.6, -41), Vector3(12, 1.6, -41), Vector3(0, 1.6, -60)]:
@@ -580,7 +706,72 @@ func _selftest(dir: String) -> void:
 			await get_tree().process_frame
 		print("quality ", q, ": ", Engine.get_frames_per_second(), " fps")
 		await _snap(dir + "/q%d.png" % q)
+	set_quality(2)
+	await _selftest_maze(dir)
 	get_tree().quit()
+
+
+## Walk the route `points` (world, ground level) by steering the real controls.
+func _walk(points: PackedVector3Array, run := true, limit := 60.0) -> bool:
+	var t := 0.0
+	Input.action_press("forward")
+	if run:
+		Input.action_press("run")
+	for p in points:
+		var start := player.global_position
+		while Vector2(player.global_position.x - p.x, player.global_position.z - p.z).length() > 0.35 and t < limit:
+			player.face(Vector3(p.x, player.cam.global_position.y, p.z))
+			await get_tree().physics_frame
+			t += get_physics_process_delta_time()
+			# A portal jump moves us on: re-aim from wherever we came out
+			if player.global_position.distance_to(start) > 30.0:
+				break
+	Input.action_release("forward")
+	Input.action_release("run")
+	return t < limit
+
+
+func _selftest_maze(dir: String) -> void:
+	# Through the shutter into the passage, and out in the maze
+	alley.open_shutter()
+	await _wait(2.6)
+	player.global_position = Vector3(-1.5, 0.05, 7.0)
+	var bp := alley.back_passage.global_transform
+	await _walk(PackedVector3Array([bp * Vector3(0, 0, -1.5), bp * Vector3(0, 0, -3.9), bp * Vector3(Passage.OFFSET, 0, -3.9)]))
+	print("in the maze: ", state == State.MAZE, " at ", player.global_position)
+	var ep := maze.entry.global_transform
+	await _walk(PackedVector3Array([ep * Vector3(Passage.OFFSET, 0, -6.0), ep * (Passage.OUT + Vector3(0, 0, -1.0))]))
+	await _wait(0.5)
+	await _snap(dir + "/m1_maze.png")
+	# Run east out of the maze: we should come back in at the west edge
+	var row := maze._ew_row
+	player.global_position = maze.square(maze.size.x - 2, row) + Vector3(0, 0.05, 0)
+	var x0 := player.global_position.x
+	var far := maze.square(maze.size.x - 1, row) + Vector3(maze.S * 0.5 + 1.5, 0, 0)
+	var pe: Passage = maze.links[0][0]
+	await _walk(PackedVector3Array([far, pe.global_transform * Vector3(0, 0, -3.9), pe.global_transform * Vector3(Passage.OFFSET, 0, -3.9)]))
+	var qw: Passage = maze.links[0][1]
+	await _walk(PackedVector3Array([qw.global_transform * Vector3(Passage.OFFSET, 0, -6.0), maze.square(1, row)]))
+	print("wrapped east to west: ", player.global_position.x < x0 - 30.0, " (", snappedf(x0, 0.1), " -> ", snappedf(player.global_position.x, 0.1), ")")
+	await _snap(dir + "/m2_wrapped.png")
+	# Back to the way in, then walk to the ringing phone
+	player.global_position = maze.path_to_phone[0] + Vector3(0, 0.05, 0)
+	var ok := await _walk(maze.path_to_phone)
+	player.face(maze.phone_pos + Vector3(0, 0.4, 0))
+	await _wait(0.6)
+	print("reached the maze phone: ", ok, ", ringing: ", sound.phone.playing, ", can answer: ", _can_answer())
+	await _snap(dir + "/m3_phone.png")
+	var use := InputEventAction.new()
+	use.action = "use"
+	use.pressed = true
+	Input.parse_input_event(use)
+	await _wait(1.0)
+	print("last call: ", state == State.LAST_CALL)
+	while state != State.ENDING:
+		await get_tree().process_frame
+	await _wait(3.5)
+	await _snap(dir + "/m4_end.png")
+	print("ending: ", hud.title.visible)
 
 
 func _trailer() -> void:
@@ -607,8 +798,7 @@ func _trailer() -> void:
 	while not figure.visible:
 		await get_tree().process_frame
 	create_tween().tween_property(cine, "fov", 24.0, 5.5).set_trans(Tween.TRANS_SINE)
-	while figure.visible:
-		await get_tree().process_frame
+	await _wait(3.4)
 	hud.fade.color.a = 1.0
 	await _wait(0.8)
 	hud.title.visible = true
