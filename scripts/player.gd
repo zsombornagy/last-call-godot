@@ -2,6 +2,8 @@ class_name Player
 extends CharacterBody3D
 ## First-person controller: weighty walk, head bob, flashlight with lag, wet footsteps.
 
+signal teleported(by: Transform3D)
+
 const WALK := 2.1
 const RUN := 4.0
 const SENS := 0.0021
@@ -61,6 +63,18 @@ func _ready() -> void:
 	for i in 8:
 		_walk_steps.append(load("res://audio/step_walk_%d.wav" % (i + 1)))
 		_run_steps.append(load("res://audio/step_run_%d.wav" % (i + 1)))
+
+
+## Move by a rigid transform (a portal jump): position, heading and momentum all carry over.
+func teleport(by: Transform3D) -> void:
+	global_position = by * global_position
+	var turn := by.basis.get_euler().y
+	_yaw += turn
+	rotation.y = _yaw
+	velocity = by.basis * velocity
+	_safe = global_transform
+	flashlight.global_transform = by * flashlight.global_transform
+	teleported.emit(by)
 
 
 func face(point: Vector3) -> void:

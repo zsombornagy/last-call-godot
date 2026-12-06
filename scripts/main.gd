@@ -24,6 +24,8 @@ const SHOTS := {
 	"rooms2": [Vector3(-2.2, 2.0, -5.0), Vector3(3.0, 4.5, -2.0), 55.0],
 	"shopfront": [Vector3(0.2, 1.5, -4.0), Vector3(3.0, 1.4, -6.3), 50.0],
 	"posters": [Vector3(-1.2, 1.6, -22.4), Vector3(-3.0, 1.45, -23.6), 45.0],
+	"backdoor": [Vector3(0.5, 1.6, 4.5), Vector3(-1.5, 1.2, 9.0), 55.0],
+	"passage": [Vector3(-1.5, 1.6, 10.0), Vector3(-1.5, 1.4, 13.5), 70.0],
 	"sign_up": [Vector3(0.0, 1.6, -12.0), Vector3(0.3, 8.0, -18.0), 68.0],
 }
 ## [seconds, from, to, look from, look to, fov]
@@ -61,6 +63,7 @@ var _quality := 2
 var _rain := 1.0
 var _ring_in := 0.0
 var _next_bolt := 14.0
+var _portals: Array[Dictionary] = []
 
 @onready var alley: Alley = $Alley
 @onready var weather: Weather = $Weather
@@ -374,7 +377,34 @@ func _photo_input(e: InputEvent) -> void:
 				print("Saved ", ProjectSettings.globalize_path(path))
 
 
+## Joins two identical passages: crossing the middle of leg B in `from` (heading towards
+## its C end) lands you in `to`, and crossing back in `to` returns you.
+func link(from: Passage, to: Passage) -> void:
+	_portals.append({"from": from, "to": to, "was": [0.0, 0.0]})
+
+
+func _portal_step() -> void:
+	for pr in _portals:
+		var ends: Array = [pr.from, pr.to]
+		for i in 2:
+			var here: Passage = ends[i]
+			var lp := here.global_transform.affine_inverse() * player.global_position
+			var was: float = pr.was[i]
+			pr.was[i] = lp.x
+			if not Passage.in_b(lp):
+				continue
+			var crossed := (was < Passage.MID_X and lp.x >= Passage.MID_X) if i == 0 else (was > Passage.MID_X and lp.x <= Passage.MID_X)
+			if crossed:
+				var there: Passage = ends[1 - i]
+				player.teleport(there.global_transform * here.global_transform.affine_inverse())
+				# Don't let the arrival count as a crossing back
+				pr.was[1 - i] = (there.global_transform.affine_inverse() * player.global_position).x
+				return
+
+
 func _physics_process(dt: float) -> void:
+	if state in [State.PLAY, State.CALL] and not get_tree().paused:
+		_portal_step()
 	if state != State.PHOTO or get_tree().paused:
 		return
 	_photo.rotation = Vector3(_photo_rot.x, _photo_rot.y, 0)
@@ -396,6 +426,8 @@ func _shots(arg: String) -> void:
 	var bits := arg.split(":")
 	var only := bits[1].split(",") if bits.size() > 1 else PackedStringArray(SHOTS.keys())
 	cine.make_current()
+	if "passage" in only:
+		alley.open_shutter()
 	for k in only:
 		var s: Array = SHOTS[k]
 		cine.fov = s[2]
