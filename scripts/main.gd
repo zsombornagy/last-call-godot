@@ -50,7 +50,7 @@ var state := State.TITLE
 var player: Player
 var hud: Hud
 var sound: Soundscape
-var figure: Node3D
+var figure: Figure
 var _photo: Camera3D
 var _photo_rot := Vector2.ZERO
 var _quality := 2
@@ -299,7 +299,7 @@ func _call() -> void:
 	await _say("look", -0.4)
 
 	# One light comes back, with someone standing in front of it
-	figure.visible = true
+	figure.show_at(Vector3(0.75, 0, -32.6), alley.payphone_pos)
 	alley.mouth_light.power = 1.0
 	sound.one_shot_at("power_up", alley.mouth_light.global_position, 4.0)
 	await _wait(3.6)
@@ -308,7 +308,7 @@ func _call() -> void:
 	await _wait(0.55)
 	await _say("run")
 	alley.mouth_light.power = 0.0
-	figure.visible = false
+	figure.vanish()
 	sound.one_shot("phone_hangup", -2)
 	alley.phone_light.power = 1.0
 	await _wait(2.6)

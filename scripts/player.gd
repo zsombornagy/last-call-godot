@@ -25,6 +25,7 @@ var _last_step := 0
 
 
 func _ready() -> void:
+	add_to_group("player")
 	var shape := CollisionShape3D.new()
 	shape.shape = CapsuleShape3D.new()
 	shape.shape.radius = 0.28

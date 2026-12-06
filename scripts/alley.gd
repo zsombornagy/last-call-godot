@@ -615,11 +615,19 @@ func _steam() -> void:
 
 
 ## The caller. Only ever seen backlit through rain, so a lathed silhouette is enough.
-func build_figure() -> Node3D:
-	var root := Node3D.new()
+func build_figure() -> Figure:
+	var root := Figure.new()
 	root.name = "Figure"
-	var cloth := _metal(Color(0.012, 0.012, 0.014), 0.55, 0.0)
+	# Soaked black oilcloth: almost no colour, a tight highlight and a rim that catches the
+	# streetlight behind it, so the outline glows wet instead of reading as a cut-out.
+	var cloth := _metal(Color(0.01, 0.01, 0.012), 0.22, 0.0)
 	cloth.cull_mode = BaseMaterial3D.CULL_DISABLED
+	cloth.clearcoat_enabled = true
+	cloth.clearcoat = 0.6
+	cloth.clearcoat_roughness = 0.15
+	cloth.rim_enabled = true
+	cloth.rim = 0.45
+	cloth.rim_tint = 0.6
 	var lathe := func(profile: Array, squash: float, pos: Vector3, flutes := 0) -> void:
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
