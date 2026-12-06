@@ -15,6 +15,9 @@ const NEON_RED := Color(1.0, 0.07, 0.035)
 var kit := Kit.new()
 var payphone_pos := Vector3(-2.82, 1.0, -21.2)
 var phone_light: Practical
+var back_passage: Passage
+var _shutter: Node3D
+var _shutter_body: StaticBody3D
 var mouth_light: Practical
 var _solid: StaticBody3D
 var _rng := RandomNumberGenerator.new()
@@ -33,6 +36,7 @@ func _ready() -> void:
 	_services()
 	_props()
 	_payphone()
+	_back_door()
 	_lights()
 	_neon_sign()
 	_shop()
@@ -141,7 +145,7 @@ func _ground() -> void:
 
 ## One wall run. `rows` is bottom to top; each row lists cell names, repeated to fill `cols`.
 ## Local +X runs along the wall and the facade faces local +Z.
-func _facade(id: String, origin: Vector3, yaw: float, cols: int, rows: Array, skip := []) -> void:
+func _facade(id: String, origin: Vector3, yaw: float, cols: int, rows: Array, skip := [], open := []) -> void:
 	var root := Node3D.new()
 	root.name = "Facade"
 	root.transform = _at(origin.x, origin.y, origin.z, yaw)
@@ -151,7 +155,7 @@ func _facade(id: String, origin: Vector3, yaw: float, cols: int, rows: Array, sk
 		for c in cols:
 			if [c, r] in skip:
 				continue
-			kit.cell(root, id, row[c % row.size()], _at(c * 3.0, r * 3.0, 0))
+			kit.cell(root, id, row[c % row.size()], _at(c * 3.0, r * 3.0, 0), not [c, r] in open)
 	var crown := "crown_standard_standard_01"
 	var cornice := "cornice01_standard_standard_01" if id == FACTORY else "cornice_standard_standard_01"
 	for c in cols:
@@ -190,8 +194,8 @@ func _buildings() -> void:
 	# Across the street, seen through the fog
 	_facade(FACTORY, Vector3(-18, 0, -50), 0, 12, [
 		["wall_door_centered_large_01", "wall_window_centered_large_01"], ["wall_window_centered_large_01"], ["wall_window_centered_large_02"], ["wall_window_centered_large_01"], ["wall_window_centered_large_02"]])
-	# Dead end behind the player
-	_facade(FACTORY, Vector3(3, 0, 9), 180, 2, [["wall_standard_standard_01"], ["wall_window_centered_medium_01"], f_arch, f_mid])
+	# Dead end behind the player, with a shuttered doorway into the passage (x -2.4 .. -0.6)
+	_facade(FACTORY, Vector3(3, 0, 9), 180, 2, [["wall_standard_standard_01", "wall_door_centered_large_01"], ["wall_window_centered_medium_01"], f_arch, f_mid], [], [[1, 0]])
 
 	# Opaque cores stop light and GI leaking through one-sided facades.
 	for b in [
@@ -201,7 +205,9 @@ func _buildings() -> void:
 		[Vector3(9.7, 6, -1.5), Vector3(12, 12, 20.6)],
 		[Vector3(9.7, 7.5, -25.5), Vector3(12, 15, 26.6)],
 		[Vector3(0, 7.5, -56.7), Vector3(44, 15, 12)],
-		[Vector3(0, 6, 15.7), Vector3(18, 12, 12)],
+		# Behind the dead end, carved round the passage (x -6.5 .. -0.3, z 9 .. 17.4, 2.8 high)
+		[Vector3(0, 6, 19.55), Vector3(18, 12, 4.3)], [Vector3(4.35, 6, 13.55), Vector3(9.3, 12, 7.7)],
+		[Vector3(-7.75, 6, 13.55), Vector3(2.5, 12, 7.7)], [Vector3(-3.4, 7.45, 13.55), Vector3(6.2, 9.1, 7.7)],
 	]:
 		_box(b[0], b[1], solid)
 	for c in [
@@ -210,7 +216,8 @@ func _buildings() -> void:
 		[Vector3(-4, 4, -27), Vector3(2, 8, 24)], [Vector3(4, 4, -15), Vector3(2, 8, 48)],
 		# The street mouth is set dressing: stop at the kerb, across the whole width, so
 		# there is no way round the end of the side walls into the street.
-		[Vector3(0, 4, -40.0), Vector3(40, 8, 1.2)], [Vector3(0, 4, 10), Vector3(8, 8, 2)],
+		[Vector3(0, 4, -40.0), Vector3(40, 8, 1.2)], [Vector3(-3.2, 4, 10), Vector3(1.6, 8, 2)], [Vector3(1.7, 4, 10), Vector3(4.6, 8, 2)],
+		[Vector3(-1.5, 5.2, 10), Vector3(1.8, 5.6, 2)],
 		# Belt and braces: walls round the edge of the ground
 		[Vector3(0, 10, -55.5), Vector3(72, 20, 1)], [Vector3(0, 10, 15.5), Vector3(72, 20, 1)],
 		[Vector3(-35.5, 10, -20), Vector3(1, 20, 72)], [Vector3(35.5, 10, -20), Vector3(1, 20, 72)],
@@ -366,6 +373,43 @@ func _payphone() -> void:
 	om.light_energy = 0.5
 	om.light_specular = 0.1
 	phone_light.add_light(om)
+
+
+## The way out at the dead end: a roller shutter, and behind it the passage. The shutter
+## only goes up when the caller says run.
+func _back_door() -> void:
+	_shutter = kit.spawn(self, "rollershutter_door", Transform3D(Basis.IDENTITY.scaled(Vector3(1.72, 0.99, 1.0)), Vector3(-1.5, 0, 8.98)), "", false, "graffiti")
+	_shutter.name = "Shutter"
+	_shutter_body = StaticBody3D.new()
+	var s := CollisionShape3D.new()
+	s.shape = BoxShape3D.new()
+	s.shape.size = Vector3(1.8, 2.4, 0.3)
+	_shutter_body.add_child(s)
+	_shutter_body.position = Vector3(-1.5, 1.2, 9.15)
+	add_child(_shutter_body)
+	if Engine.is_editor_hint():
+		return
+	back_passage = Passage.new()
+	back_passage.name = "BackPassage"
+	back_passage.close_c = true
+	back_passage.transform = Transform3D(Basis(Vector3.UP, PI), Vector3(-1.5, 0, 9.0))
+	add_child(back_passage)
+
+
+func open_shutter() -> Tween:
+	_shutter_body.process_mode = Node.PROCESS_MODE_DISABLED
+	_shutter_body.get_child(0).disabled = true
+	# Rolls up into itself under the lintel
+	var tw := create_tween().set_parallel()
+	tw.tween_property(_shutter, "position:y", 2.2, 2.4).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(_shutter, "scale:y", 0.06, 2.4).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	return tw
+
+
+func close_shutter() -> void:
+	_shutter.position.y = 0.0
+	_shutter.scale.y = 0.99
+	_shutter_body.get_child(0).disabled = false
 
 
 func _wall_lamp(x: float, y: float, z: float, yaw: float, colour: Color, energy: float, rng := 12.0) -> Practical:

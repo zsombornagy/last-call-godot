@@ -68,7 +68,8 @@ func spawn(parent: Node, id: String, xform: Transform3D, filter := "", recenter 
 
 
 ## Spawn a facade cell: the named wall piece plus any door or window sitting in it.
-func cell(parent: Node, id: String, wall: String, xform: Transform3D) -> void:
+## Without `doors` a doorway is left as an open hole.
+func cell(parent: Node, id: String, wall: String, xform: Transform3D, doors := true) -> void:
 	var full := wall
 	var all := parts(id)
 	var found := all.filter(func(p): return p.name == full)
@@ -83,7 +84,7 @@ func cell(parent: Node, id: String, wall: String, xform: Transform3D) -> void:
 	var box := AABB(Vector3(bb.position.x, origin.y, origin.z - 0.9), Vector3(bb.size.x, 3.0, 1.5))
 	for p in all:
 		var tail: String = p.name
-		if (tail.begins_with("window_") or tail.begins_with("door_")) and box.has_point(p.aabb.get_center()):
+		if (tail.begins_with("window_") or (doors and tail.begins_with("door_"))) and box.has_point(p.aabb.get_center()):
 			_add_mesh(parent, p, xform * inv * p.xform)
 
 
