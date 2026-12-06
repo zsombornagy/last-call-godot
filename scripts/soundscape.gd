@@ -27,7 +27,7 @@ func setup(phone_pos: Vector3, neon_pos: Vector3) -> void:
 	rain = _flat("rain_loop", -11, true)
 	city = _flat("city_loop", -17, true)
 	dread = _flat("dread", -5, false)
-	line = _flat("voice_line", -8, false)
+	line = _flat("call_picked_up", -4, false)
 	phone = _placed("phone_ring", phone_pos, 2.0, 5.0)
 	neon = _placed("neon_buzz", neon_pos, -14.0, 2.0)
 	rain.play()
@@ -71,6 +71,14 @@ func one_shot_at(name: String, pos: Vector3, db := 0.0, pitch := 1.0) -> void:
 	p.global_position = pos
 	p.finished.connect(p.queue_free)
 	p.play()
+
+
+## Plays one of the caller's recorded lines (audio/call_<key>.wav) and returns its length.
+func speak(key: String) -> float:
+	line.stream = load("res://audio/call_%s.wav" % key)
+	line.pitch_scale = 1.0
+	line.play()
+	return line.stream.get_length()
 
 
 func set_rain(v: float) -> void:

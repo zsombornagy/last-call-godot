@@ -48,7 +48,7 @@ Mac and Windows builds are on the [releases page](https://github.com/zsombornagy
 
 **The level is code.** [`alley.gd`](scripts/alley.gd) assembles the street from modular facade pieces on a 3 m grid. It's a `@tool` script, so the set also appears in the editor.
 
-**All audio is synthesised** by [`make_audio.py`](tools/make_audio.py): rain, thunder, the ringer, the voice on the line.
+**All audio is synthesised** by [`make_audio.py`](tools/make_audio.py): rain, thunder, the ringer, footsteps. The caller speaks through macOS text-to-speech put down a synthetic phone line ([`make_voice.py`](tools/make_voice.py)).
 
 It also uses Godot's SDFGI, screen-space reflections, SSAO, SSIL, box-projected reflection probes, TAA and AgX tonemapping.
 

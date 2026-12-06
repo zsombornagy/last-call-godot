@@ -121,28 +121,6 @@ def handset(name, freqs):
     save(name, x, 0.6)
 
 
-def voice():
-    """Wordless murmur down a bad line: formant-filtered buzz with speech-like rhythm."""
-    sec = 3.2
-    n = int(sec * SR)
-    tt = t(sec)
-    pitch = 92 + 9 * np.sin(2 * np.pi * 0.7 * tt) - 8 * tt / sec
-    saw = 2 * ((np.cumsum(pitch) / SR) % 1) - 1
-    out = np.zeros(n)
-    at = 0.05
-    while at < sec - 0.4:
-        d = rng.uniform(0.09, 0.22)
-        i, m = int(at * SR), int(d * SR)
-        seg = saw[i:i + m]
-        f1, f2 = rng.uniform(300, 750), rng.uniform(900, 2100)
-        s = band(seg, f1 * 0.8, f1 * 1.2) + 0.7 * band(seg, f2 * 0.9, f2 * 1.1)
-        out[i:i + m] += s / (np.std(s) + 1e-9) * np.hanning(m) * rng.uniform(0.5, 1)
-        at += d * rng.uniform(0.8, 1.1) + (rng.uniform(0.15, 0.35) if rng.random() < 0.18 else 0)
-    crackle = (rng.random(n) > 0.9993) * rng.standard_normal(n) * 8
-    x = np.tanh(band(out + noise(sec) * 0.12 + crackle, 350, 3000) * 1.4)
-    save("voice_line", x, 0.55)
-
-
 def misc():
     tt = t(4)
     line = np.sin(2 * np.pi * 425 * tt) * 0.8 + noise(4) * 0.03
@@ -181,5 +159,4 @@ if __name__ == "__main__":
     ring()
     handset("phone_pickup", [820, 1310, 2240])
     handset("phone_hangup", [610, 980, 1730])
-    voice()
     misc()

@@ -29,11 +29,22 @@ const CINE := [
 	[8.0, Vector3(0.9, 1.5, -18.6), Vector3(-0.5, 1.5, -20.3), Vector3(-2.8, 1.5, -21.3), Vector3(-2.85, 1.45, -21.25), 40.0],
 	[9.0, Vector3(-0.5, 0.7, -22.5), Vector3(0.4, 1.3, -25.5), Vector3(0.3, 2.4, -44), Vector3(0.5, 2.8, -44), 46.0],
 ]
-const LINES := [
-	["You picked up.", 2.2],
-	["Good. Don't hang up, and don't talk.", 3.0],
-	["They're about to cut the power.", 2.6],
-]
+## Subtitles for the caller's lines; the audio is audio/call_<key>.wav (tools/make_voice.py).
+const LINES := {
+	"picked_up": "You picked up.",
+	"dont_talk": "Good. Don't hang up, and don't talk.",
+	"power": "They're about to cut the power.",
+	"look": "Now look at the street.",
+	"run": "Run.",
+	"shutter": "The shutter behind you. Go.",
+	"still_running": "You're still running. Good.",
+	"every_street": "Every street here comes back to a phone. I know. I tried them all.",
+	"posters": "The posters on the walls. That's me. The twenty-eighth of November.",
+	"same": "I picked up. The same as you.",
+	"someone": "Someone has to answer, or it never stops ringing.",
+	"thanks": "So, thank you.",
+	"yours": "It's your phone now.",
+}
 
 var state := State.TITLE
 var player: Player
@@ -252,6 +263,13 @@ func _set_mains(v: float) -> void:
 	env.sdfgi_energy = 1.2 * maxf(v, 0.25)
 
 
+## Plays a caller line with its subtitle; returns when it has been said (plus `pad` seconds).
+func _say(key: String, pad := 0.0) -> void:
+	var sec := sound.speak(key)
+	hud.say(LINES[key], sec - 0.3)
+	await _wait(maxf(sec + pad, 0.1))
+
+
 func _call() -> void:
 	var was := state
 	state = State.CALL if was == State.PLAY else was
@@ -261,13 +279,9 @@ func _call() -> void:
 	sound.phone.stop()
 	sound.one_shot("phone_pickup", -2)
 	await _wait(1.1)
-	for l in LINES:
-		sound.line.pitch_scale = randf_range(0.94, 1.04)
-		sound.line.play(randf_range(0.0, 0.5))
-		hud.say(l[0], l[1])
-		await _wait(l[1] + 0.2)
-		sound.line.stop()
-		await _wait(0.5)
+	for k in ["picked_up", "dont_talk", "power"]:
+		await _say(k)
+		await _wait(0.4)
 
 	# Lights die one by one, from the street towards the phone
 	var mains := get_tree().get_nodes_in_group("mains")
@@ -281,10 +295,8 @@ func _call() -> void:
 	create_tween().tween_property(sound.city, "volume_db", -50.0, 1.0)
 	await _wait(1.4)
 	alley.phone_light.power = 0.35
-	sound.line.play(0.2)
-	hud.say("Now look at the street.", 2.8)
 	sound.dread.play()
-	await _wait(2.4)
+	await _say("look", -0.4)
 
 	# One light comes back, with someone standing in front of it
 	figure.visible = true
@@ -294,9 +306,7 @@ func _call() -> void:
 	weather.strike(1.0)
 	sound.one_shot("thunder_near", 0.0)
 	await _wait(0.55)
-	hud.say("Run.", 1.6)
-	sound.line.play(1.0)
-	await _wait(1.5)
+	await _say("run")
 	alley.mouth_light.power = 0.0
 	figure.visible = false
 	sound.one_shot("phone_hangup", -2)
@@ -541,7 +551,7 @@ func _trailer() -> void:
 	cine.look_at_from_position(from, Vector3(-2.85, 1.42, -21.3))
 	hud.fade_to(0.0, 0.8)
 	_call()
-	await _wait(9.0)      # turn just before the first light goes
+	await _wait(7.8)      # turn just before the first light goes
 	var a := cine.global_basis.get_rotation_quaternion()
 	var b := Basis.looking_at(Vector3(0.75, 1.5, -32.6) - from).get_rotation_quaternion()
 	var tw := create_tween()
