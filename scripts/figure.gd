@@ -3,6 +3,9 @@ extends Node3D
 ## The caller, standing in the street. It is only ever meant to be seen from a distance,
 ## backlit, so it will not let you look at it closely: come within `keep_away` metres, or
 ## put your torch on it, and it is gone.
+##
+## Even while it is there (`present`) it cannot be seen: it only shows in a lightning flash,
+## and only if you were already looking its way when the flash began.
 
 signal vanished
 
@@ -10,6 +13,10 @@ signal vanished
 var watch := true          # off while a scripted shot needs it to stay
 var walk_to := Vector3.INF # set to stalk towards a point
 var walk_speed := 0.9
+var present := false       # in the world, stalking; drawn only in a flash you saw it in
+var weather: Weather
+var reveal_cone := 0.8     # how squarely you must face it (cosine) when the bolt strikes
+var _seen := false         # this flash caught you looking
 var _t := 0.0
 var _base := Transform3D.IDENTITY
 
@@ -19,21 +26,38 @@ func show_at(pos: Vector3, face: Vector3) -> void:
 	var d := face - pos
 	rotation.y = atan2(d.x, d.z)
 	_base = transform
-	visible = true
+	present = true
+	visible = false
+	_seen = false
 	walk_to = Vector3.INF
 
 
 func vanish() -> void:
-	if not visible:
+	if not present:
 		return
+	present = false
 	visible = false
+	_seen = false
 	walk_to = Vector3.INF
 	vanished.emit()
 
 
-func _process(dt: float) -> void:
-	if not visible:
+## A bolt has struck: you see it in the flash only if you are facing it now.
+func glimpse() -> void:
+	var cam := get_viewport().get_camera_3d()
+	if not present or cam == null:
 		return
+	var to := (global_position + Vector3(0, 1.2, 0) - cam.global_position).normalized()
+	_seen = to.dot(-cam.global_basis.z) > reveal_cone
+
+
+func _process(dt: float) -> void:
+	if not present:
+		return
+	var flash := weather._flash if weather else 0.0
+	if _seen and flash < 0.02 and visible:
+		_seen = false
+	visible = _seen and flash >= 0.02
 	_t += dt
 	if walk_to != Vector3.INF:
 		var d := walk_to - global_position

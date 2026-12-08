@@ -103,6 +103,7 @@ func _ready() -> void:
 	sound.setup(alley.payphone_pos + Vector3(0.2, 0.4, 0), Vector3(2.1, 4.7, -15.2))
 	figure = alley.build_figure()
 	figure.vanished.connect(_on_figure_vanished)
+	figure.weather = weather
 	_ring_at = alley.payphone_pos + Vector3(0.15, 0, 0)
 	maze = Maze.new()
 	maze.name = "Maze"
@@ -113,6 +114,7 @@ func _ready() -> void:
 	link(alley.back_passage, maze.entry)
 	for l in maze.links:
 		link(l[0], l[1])
+	weather.thunder.connect(func(_d): figure.glimpse())
 	weather.thunder.connect(func(delay):
 		await get_tree().create_timer(delay).timeout
 		sound.one_shot("thunder_far", -4.0, randf_range(0.9, 1.08)))
@@ -193,7 +195,10 @@ func warm_up(report: Callable) -> void:
 		cine.fov = s[2]
 		cine.look_at_from_position(s[0], s[1])
 		player.flashlight.visible = i % 2 == 1
-		weather._set_flash(0.4 if i == 1 else 0.0)
+		var street: bool = views[i] == "mouth"
+		weather._set_flash(0.4 if i == 1 or street else 0.0)
+		figure.global_position = Vector3(0.75, 0, -32.6)
+		figure.visible = street      # so its first flash doesn't stall
 		var last := _pipelines()
 		var quiet := 0
 		var frames := 0
@@ -209,6 +214,7 @@ func warm_up(report: Callable) -> void:
 	report.call(1.0, _pipelines() - start)
 	player.flashlight.visible = false
 	weather._set_flash(0.0)
+	figure.visible = false
 	print("warm-up compiled ", _pipelines() - start, " pipelines, revealing ", keys.size(), " material groups")
 
 
@@ -361,12 +367,13 @@ func _process(dt: float) -> void:
 			_ring_in -= dt
 			if _ring_in <= 0.0:
 				sound.phone.play()
-	if state == State.CHASE and figure.visible:
+	if state == State.CHASE and figure.present:
 		figure.walk_to = player.global_position
 	if state in [State.TITLE, State.PLAY, State.CHASE, State.MAZE]:
 		_next_bolt -= dt
-		if _next_bolt < 0.0 and _rain > 0.3:
-			_next_bolt = randf_range(16, 38)
+		# In the chase the lightning is the only way to see it, so it comes often, rain or not
+		if _next_bolt < 0.0 and (_rain > 0.3 or state == State.CHASE):
+			_next_bolt = randf_range(5, 10) if state == State.CHASE else randf_range(16, 38)
 			weather.strike(randf_range(0.25, 0.6))
 
 
@@ -418,11 +425,18 @@ func _call() -> void:
 	sound.dread.play()
 	await _say("look", -0.4)
 
-	# One light comes back, with someone standing in front of it
+	# One light comes back, and someone is standing in front of it, unseen until you
+	# look that way and the lightning shows them
 	figure.show_at(Vector3(0.75, 0, -32.6), alley.payphone_pos)
 	alley.mouth_light.power = 1.0
 	sound.one_shot_at("power_up", alley.mouth_light.global_position, 4.0)
-	await _wait(3.6)
+	await _wait(1.5)
+	var held := 0.0
+	while held < 0.5:
+		await get_tree().process_frame
+		var cam := get_viewport().get_camera_3d()
+		var to := (figure.global_position + Vector3(0, 1.2, 0) - cam.global_position).normalized()
+		held = held + get_process_delta_time() if to.dot(-cam.global_basis.z) > 0.9 and not get_tree().paused else 0.0
 	weather.strike(1.0)
 	sound.one_shot("thunder_near", 0.0)
 	await _wait(0.55)
@@ -438,6 +452,7 @@ func _call() -> void:
 	if state == State.CALL:
 		state = State.CHASE
 		figure.walk_speed = 1.2
+		_next_bolt = randf_range(3, 6)
 		hud.prompt.text = ""
 		await _wait(1.5)
 		if state == State.CHASE and not player.flashlight.visible:
@@ -754,7 +769,7 @@ func _selftest(dir: String) -> void:
 	while not figure.visible:
 		await get_tree().process_frame
 		player.face(Vector3(0.3, 1.5, -40))
-	await _wait(1.6)
+	await get_tree().process_frame
 	await _snap(dir + "/t5_figure.png")
 	while state == State.CALL:
 		await get_tree().process_frame
@@ -886,7 +901,7 @@ func _trailer() -> void:
 	var b := Basis.looking_at(Vector3(0.75, 1.5, -32.6) - from).get_rotation_quaternion()
 	var tw := create_tween()
 	tw.tween_method(func(k: float): cine.global_basis = Basis(a.slerp(b, k)), 0.0, 1.0, 2.2).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	while not figure.visible:
+	while not figure.present:
 		await get_tree().process_frame
 	create_tween().tween_property(cine, "fov", 24.0, 5.5).set_trans(Tween.TRANS_SINE)
 	await _wait(4.7)
