@@ -93,16 +93,7 @@ func _ready() -> void:
 	l.light_size = 0.05
 	add_child(l)
 	# Somebody counted
-	var t := Label3D.new()
-	t.text = "IIII IIII IIII IIII IIII IIII II\nIT ALWAYS COMES BACK"
-	t.font = load("res://fonts/BarlowCondensed-Medium.ttf")
-	t.font_size = 64
-	t.pixel_size = 0.0022
-	t.modulate = Color(0.85, 0.85, 0.82, 0.75)
-	t.shaded = true
-	t.double_sided = false
-	t.position = Vector3(MID_X + 0.4, 1.55, -LEG - W + 0.01)
-	add_child(t)
+	Alley.chalk(self, Transform3D(Basis.IDENTITY, Vector3(MID_X - 0.1, 1.45, -LEG - W + 0.01)), "passage", 0.32)
 
 
 func _materials() -> void:

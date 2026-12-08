@@ -47,7 +47,7 @@ const LINES := {
 	"shutter": "The shutter behind you. Go.",
 	"still_running": "You're still running. Good.",
 	"every_street": "Every street here comes back to a phone. I know. I tried them all.",
-	"posters": "The posters on the walls. That's me. The twenty-eighth of November.",
+	"posters": "The posters on the walls. The newest ones are me. The twenty-eighth of November.",
 	"same": "I picked up. The same as you.",
 	"someone": "Someone has to answer, or it never stops ringing.",
 	"thanks": "So, thank you.",
@@ -71,6 +71,12 @@ var _ring_at := Vector3.ZERO         # the phone that is ringing now (alley or m
 var _resume := State.PLAY            # what photo mode returns to
 var _next_bolt := 14.0
 var _portals: Array[Dictionary] = []
+var _reveals := 0                    # times you have seen it in the lightning this night
+var _tool_run := false               # a command-line mode: fixed settings, none saved
+var _resolution := 0                 # index into Hud.RESOLUTIONS
+var _dyn := {"t": 0.0, "frames": 0, "scale": 0.85, "calm": 0.0, "cap": 1.0, "raised": false}
+
+const SETTINGS := "user://settings.cfg"
 
 @onready var alley: Alley = $Alley
 @onready var weather: Weather = $Weather
@@ -96,14 +102,18 @@ func _ready() -> void:
 	hud = Hud.new()
 	add_child(hud)
 	hud.resume.connect(_pause.bind(false))
-	hud.quality_changed.connect(set_quality)
-	hud.rain_changed.connect(set_rain)
+	hud.quality_changed.connect(func(q): set_quality(q); _save_settings())
+	hud.rain_changed.connect(func(v): set_rain(v); _save_settings())
+	hud.volume_changed.connect(func(v): set_volume(v); _save_settings())
+	hud.fullscreen_changed.connect(func(on): set_fullscreen(on); _save_settings())
+	hud.resolution_changed.connect(func(i): set_resolution(i); _save_settings())
 	sound = Soundscape.new()
 	add_child(sound)
 	sound.setup(alley.payphone_pos + Vector3(0.2, 0.4, 0), Vector3(2.1, 4.7, -15.2))
 	figure = alley.build_figure()
 	figure.vanished.connect(_on_figure_vanished)
 	figure.weather = weather
+	weather.add_backlight(alley.flash_backlight, 22.0)
 	_ring_at = alley.payphone_pos + Vector3(0.15, 0, 0)
 	maze = Maze.new()
 	maze.name = "Maze"
@@ -114,12 +124,14 @@ func _ready() -> void:
 	link(alley.back_passage, maze.entry)
 	for l in maze.links:
 		link(l[0], l[1])
-	weather.thunder.connect(func(_d): figure.glimpse())
-	weather.thunder.connect(func(delay):
-		await get_tree().create_timer(delay).timeout
-		sound.one_shot("thunder_far", -4.0, randf_range(0.9, 1.08)))
+	weather.thunder.connect(_on_thunder)
 
+	for a in OS.get_cmdline_user_args():
+		_tool_run = _tool_run or a.begins_with("--shots=") or a == "--trailer" or a.begins_with("--selftest=") or a == "--bench"
 	set_quality(2)
+	set_resolution(1 if _tool_run else 0)
+	if not _tool_run:
+		_load_settings()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--quality="):
 			set_quality(int(a.get_slice("=", 1)))
@@ -257,18 +269,106 @@ func set_quality(q: int) -> void:
 	env.ssr_max_steps = [32, 48, 96, 200][q]
 	env.ssao_enabled = q >= 1
 	env.ambient_light_energy = 0.9 if q >= 2 else 1.3
-	var vp := get_viewport()
-	vp.use_taa = false      # FSR2 brings its own; never overlap them
-	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2 if q < 2 else Viewport.SCALING_3D_MODE_BILINEAR
-	vp.scaling_3d_scale = [0.6, 0.77, 1.0, 1.0][q]
-	vp.use_taa = q >= 2
 	weather.rain.amount = [3000, 6000, 9000, 14000][q]
 
 
 func set_rain(v: float) -> void:
 	_rain = v
+	hud.rain.set_value_no_signal(v)
 	weather.set_rain(v)
 	sound.set_rain(v)
+
+
+func set_volume(v: float) -> void:
+	hud.volume.set_value_no_signal(v)
+	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(v, 0.0001)))
+
+
+func set_fullscreen(on: bool) -> void:
+	hud.fullscreen.set_pressed_no_signal(on)
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED)
+
+
+func set_resolution(i: int) -> void:
+	_resolution = clampi(i, 0, Hud.RESOLUTIONS.size() - 1)
+	hud.resolution.select(_resolution)
+	var auto := _resolution == 0
+	if auto:
+		_dyn.cap = 1.0
+		_dyn.calm = 0.0
+	_apply_scale(_dyn.scale if auto else Hud.RESOLUTIONS[_resolution][1])
+
+
+## Below full resolution FSR2 upscales (and brings its own anti-aliasing, so TAA goes
+## off). Auto always uses FSR2, so the picture does not change character as it scales.
+func _apply_scale(k: float) -> void:
+	var vp := get_viewport()
+	var fsr := k < 0.999 or _resolution == 0
+	vp.use_taa = false      # never overlap the two
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2 if fsr else Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = k
+	vp.use_taa = not fsr
+
+
+## Auto resolution. Metal reports no GPU timings, so it goes by the frame rate: below the
+## target it drops a step at once; holding the target for a while, it tries a step up,
+## and if that step costs frames it is not tried again for some time.
+func _dynamic_resolution(dt: float) -> void:
+	_dyn.t += dt
+	_dyn.frames += 1
+	if _dyn.t < 1.0:
+		return
+	var fps: float = _dyn.frames / _dyn.t
+	_dyn.t = 0.0
+	_dyn.frames = 0
+	var hz := DisplayServer.screen_get_refresh_rate()
+	var target := minf(60.0, hz if hz > 0.0 else 60.0)
+	var k: float = _dyn.scale
+	if fps < target * 0.9:
+		if _dyn.raised:
+			_dyn.cap = k - 0.05        # that step was too far
+		k = maxf(k - 0.1, 0.5)
+		_dyn.calm = 0.0
+	else:
+		_dyn.calm += 1.0
+		if _dyn.calm >= 30.0:
+			_dyn.cap = minf(_dyn.cap + 0.05, 1.0)     # conditions change; let it try again
+			_dyn.calm = 0.0
+		if _dyn.calm >= 4.0 and fps > target * 0.97 and k + 0.05 <= _dyn.cap + 0.001:
+			k += 0.05
+			_dyn.calm = 0.0
+			_dyn.raised = true
+			_dyn.scale = k
+			_apply_scale(k)
+			return
+	_dyn.raised = false
+	if not is_equal_approx(k, _dyn.scale):
+		_dyn.scale = k
+		_apply_scale(k)
+
+
+func _save_settings() -> void:
+	if _tool_run:
+		return
+	var c := ConfigFile.new()
+	c.set_value("graphics", "quality", _quality)
+	c.set_value("graphics", "resolution", _resolution)
+	c.set_value("graphics", "fullscreen", hud.fullscreen.button_pressed)
+	c.set_value("game", "rain", _rain)
+	c.set_value("audio", "volume", hud.volume.value)
+	c.save(SETTINGS)
+
+
+func _load_settings() -> void:
+	var c := ConfigFile.new()
+	if c.load(SETTINGS) != OK:
+		return
+	set_quality(clampi(c.get_value("graphics", "quality", 2), 0, 3))
+	set_resolution(c.get_value("graphics", "resolution", 0))
+	set_rain(clampf(c.get_value("game", "rain", 1.0), 0.0, 1.0))
+	set_volume(clampf(c.get_value("audio", "volume", 1.0), 0.0, 1.0))
+	if c.get_value("graphics", "fullscreen", false):
+		set_fullscreen(true)
 
 
 # --- title and play ---------------------------------------------------------
@@ -352,6 +452,8 @@ func _can_answer() -> bool:
 func _process(dt: float) -> void:
 	if get_tree().paused:
 		return
+	if _resolution == 0 and not _tool_run:
+		_dynamic_resolution(dt)
 	var cam := get_viewport().get_camera_3d()
 	if cam:
 		# Drops land on the lens when you look up into the rain
@@ -367,8 +469,6 @@ func _process(dt: float) -> void:
 			_ring_in -= dt
 			if _ring_in <= 0.0:
 				sound.phone.play()
-	if state == State.CHASE and figure.present:
-		figure.walk_to = player.global_position
 	var stalked := figure.present and state in [State.CALL, State.CHASE]
 	if state in [State.TITLE, State.PLAY, State.CHASE, State.MAZE] or stalked:
 		_next_bolt -= dt
@@ -377,10 +477,65 @@ func _process(dt: float) -> void:
 		if _next_bolt < 0.0 and (_rain > 0.3 or stalked):
 			if stalked:
 				_next_bolt = randf_range(5, 9)
-				weather.strike(randf_range(0.5, 0.8), randf_range(1.6, 2.4))
+				_stalk_bolt()
 			else:
 				_next_bolt = randf_range(16, 38)
 				weather.strike(randf_range(0.25, 0.6))
+
+
+# --- the figure in the lightning ----------------------------------------------
+
+func _on_thunder(delay: float) -> void:
+	if figure.glimpse():
+		# Seen: a sting on the flash itself, the first time the hardest
+		_reveals += 1
+		if _reveals == 1:
+			sound.one_shot("stinger", 0.0)
+		else:
+			sound.one_shot("stinger_%d" % randi_range(2, 3), -3.0, randf_range(0.95, 1.05))
+	if figure.present:
+		return      # its bolts are close: the crack comes with the flash, from the caller
+	await get_tree().create_timer(delay).timeout
+	sound.one_shot("thunder_far", -4.0, randf_range(0.9, 1.08))
+
+
+## A bolt while it is out there. In the dark before it, it has come most of the way
+## towards you; on the phone it keeps its distance, in the chase it does not.
+func _stalk_bolt() -> void:
+	var me := player.global_position
+	var to := figure.global_position - me
+	to.y = 0.0
+	if state == State.CHASE and to.length() < 11.0:      # already as near as it stops
+		_last_lunge()
+		return
+	figure.lunge(me, 13.0 if state == State.CALL else 9.0)
+	weather.strike(randf_range(0.6, 0.85), randf_range(1.6, 2.4))
+	sound.one_shot("thunder_near", -5.0, randf_range(0.9, 1.1))
+
+
+## It has caught up: the next flash shows it right in front of you, whichever way you look.
+func _last_lunge() -> void:
+	state = State.SCRIPTED
+	player.enabled = false
+	var cam := player.cam
+	var fwd := -cam.global_basis.z
+	fwd.y = 0.0
+	fwd = fwd.normalized()
+	var from := cam.global_position
+	var reach := 2.3
+	var q := PhysicsRayQueryParameters3D.create(from, from + fwd * 3.0)
+	q.exclude = [player.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit:
+		reach = clampf(from.distance_to(hit.position) - 0.6, 1.0, 2.3)
+	figure.watch = false
+	figure.show_at(Vector3(from.x, player.global_position.y, from.z) + fwd * reach, player.global_position)
+	_reveals = 0      # the big sting again
+	weather.strike(1.0)
+	sound.one_shot("thunder_near", 2.0)
+	await _wait(0.8)
+	figure.watch = true
+	_caught()
 
 
 # --- the call ---------------------------------------------------------------
@@ -436,7 +591,8 @@ func _call() -> void:
 	figure.show_at(Vector3(0.75, 0, -32.6), alley.payphone_pos)
 	await _wait(1.5)
 	var held := 0.0
-	while held < 0.5:
+	var beat := randf_range(0.8, 2.2)       # staring into the dark, never knowing when
+	while held < beat:
 		await get_tree().process_frame
 		var cam := get_viewport().get_camera_3d()
 		var to := (figure.global_position + Vector3(0, 1.2, 0) - cam.global_position).normalized()
@@ -456,7 +612,6 @@ func _call() -> void:
 	alley.phone_light.power = 1.0
 	if state == State.CALL:
 		state = State.CHASE
-		figure.walk_speed = 1.2
 		_next_bolt = randf_range(3, 6)
 		hud.prompt.text = ""
 		await _wait(1.5)
@@ -497,6 +652,7 @@ func _reset_alley() -> void:
 	figure.watch = false
 	figure.vanish()
 	figure.watch = true
+	_reveals = 0
 	alley.mouth_light.power = 0.0
 	alley.close_shutter()
 	var mains := get_tree().get_nodes_in_group("mains")
@@ -782,12 +938,19 @@ func _selftest(dir: String) -> void:
 	await _snap(dir + "/t6_after.png")
 	print("chased: ", state == State.CHASE, ", shutter open: ", alley._shutter_body.get_child(0).disabled)
 	# Stand and let it come
-	player.global_position = Vector3(0.5, 0.05, -24)
+	player.global_position = Vector3(0.5, 0.05, -12)
 	player.face(figure.global_position + Vector3(0, 1.5, 0))
 	guard = 0.0
-	while state == State.CHASE and guard < 20.0:
+	var sightings := 0
+	var was_seen := false
+	while state in [State.CHASE, State.SCRIPTED] and guard < 30.0 and hud.fade.color.a < 1.0:
 		await get_tree().process_frame
 		guard += get_process_delta_time()
+		if figure.visible and not was_seen:
+			sightings += 1
+			print("seen it ", snappedf(figure.global_position.distance_to(player.global_position), 0.1), " m away at ", snappedf(guard, 0.1), " s")
+			await _snap(dir + "/t6_closer_%d.png" % sightings)
+		was_seen = figure.visible
 	while state != State.PLAY:
 		await get_tree().process_frame
 	await _wait(2.0)

@@ -19,6 +19,7 @@ var back_passage: Passage
 var _shutter: Node3D
 var _shutter_body: StaticBody3D
 var mouth_light: Practical
+var flash_backlight: SpotLight3D
 var _solid: StaticBody3D
 var _rng := RandomNumberGenerator.new()
 
@@ -515,6 +516,22 @@ func _lights() -> void:
 	fill.light_energy = 5
 	fill.light_volumetric_fog_energy = 1.5
 	mouth_light.add_light(fill)
+	# Lightning on the open street beyond the mouth, which the sky reaches and the alley
+	# does not: it puts the figure against a bright wet road when the lightning comes
+	flash_backlight = SpotLight3D.new()
+	flash_backlight.name = "FlashBacklight"
+	flash_backlight.position = Vector3(0.8, 9.0, -50.0)
+	add_child(flash_backlight)
+	flash_backlight.look_at_from_position(flash_backlight.position, Vector3(0.75, 0.0, -30.0))
+	flash_backlight.spot_angle = 30
+	flash_backlight.spot_range = 34
+	flash_backlight.spot_attenuation = 0.5
+	flash_backlight.light_color = Color(0.7, 0.8, 1.0)
+	flash_backlight.light_energy = 0.0
+	flash_backlight.light_specular = 0.6
+	flash_backlight.shadow_enabled = true
+	flash_backlight.light_volumetric_fog_energy = 1.5
+	flash_backlight.visible = false
 
 
 ## Blade sign reading 여관 ("inn"), bent from real tube geometry stroke by stroke.
@@ -625,7 +642,7 @@ func _shop() -> void:
 
 
 func _steam() -> void:
-	for e in [[Vector3(0.5, 0.05, -10.5), 0.22, 1.0], [Vector3(-0.6, 0.05, -29.0), 0.2, 0.8], [Vector3(2.5, 3.1, -9.2), 0.12, 0.7]]:
+	for e in [[Vector3(0.5, 0.05, -10.5), 0.22, 1.0], [Vector3(2.1, 0.05, -25.0), 0.2, 0.8], [Vector3(2.5, 3.1, -9.2), 0.12, 0.7]]:
 		var g := GPUParticles3D.new()
 		g.name = "Steam"
 		g.position = e[0]
@@ -727,6 +744,27 @@ func build_figure() -> Figure:
 	return root
 
 
+## Chalk writing on a wall, half washed down (art/chalk/`piece`.png, from
+## tools/make_chalk.py). `xf` faces out of the wall, +Y up, at about the writing's middle;
+## at `scale` 1 the letters are about 37 cm high.
+static func chalk(parent: Node, xf: Transform3D, piece: String, scale := 1.0) -> Decal:
+	var tex: Texture2D = load("res://art/chalk/%s.png" % piece)
+	var d := Decal.new()
+	d.name = "Chalk"
+	d.texture_albedo = tex
+	d.size = Vector3(tex.get_width(), 0.0, tex.get_height()) * (scale / 400.0)   # 400 px a metre
+	d.size.y = 0.3
+	d.modulate = Color(1, 1, 1, 0.85)
+	d.upper_fade = 0.0
+	d.lower_fade = 0.0
+	d.normal_fade = 0.5        # the wall only, not the ground below it
+	parent.add_child(d)
+	# A decal projects down its -Y and lays the image's top along -Z
+	var b := Basis(xf.basis.x, xf.basis.z, -xf.basis.y)
+	d.transform = Transform3D(b, xf.origin - xf.basis.y * d.size.z * 0.2)
+	return d
+
+
 ## A paper notice pasted to a wall, soaked through. `lines` are [text, size, gap after].
 func notice(parent: Node, xform: Transform3D, size: Vector2, lines: Array, photo := false, paper := Color(0.6, 0.59, 0.55)) -> Node3D:
 	var root := Node3D.new()
@@ -774,23 +812,33 @@ func notice(parent: Node, xform: Transform3D, size: Vector2, lines: Array, photo
 	return root
 
 
-## The story on the walls: everyone who answered this phone, and when.
+## A missing poster's lines. `who` is [name, "HIM" or "HER", last seen].
+static func missing(who: Array, where: String, extra := "") -> Array:
+	var l := [["MISSING", 0.07, 0.0], [who[0], 0.036, 0.006], ["HAVE YOU SEEN " + who[1] + "?", 0.026, 0.01], ["Last seen " + who[2] + ", " + where, 0.022, 0.01]]
+	if extra != "":
+		l.append([extra, 0.02, 0.0])
+	return l
+
+
+## Everyone who answered the phone, newest first. The first is the caller.
+const ANSWERED := [["JAMES OH", "HIM", "28 November"], ["PETER LANG", "HIM", "19 August 2023"], ["MINA SEO", "HER", "3 March 2019"],
+	["ANNA REYES", "HER", "11 January 2016"], ["DAVID PARK", "HIM", "2 October 2012"]]
+
+
+## The story on the walls: everyone who answered this phone, and when. The caller's
+## posters, the newest, are by the phone; the older ones, other people, further off.
 func _posters() -> void:
-	var missing := func(date: String, where: String, extra: String) -> Array:
-		var l := [["MISSING", 0.07, 0.0], ["HAVE YOU SEEN HIM?", 0.028, 0.012], ["Last seen " + date + ", " + where, 0.022, 0.01]]
-		if extra != "":
-			l.append([extra, 0.02, 0.0])
-		return l
+	var missing := func(who: Array, where: String, extra: String) -> Array: return Alley.missing(who, where, extra)
 	var left := func(z: float, y: float, tilt: float) -> Transform3D:
 		return Transform3D(Basis(Vector3.UP, PI / 2).rotated(Vector3.RIGHT, 0) * Basis(Vector3.BACK, deg_to_rad(tilt)), Vector3(-2.955, y, z))
 	var right := func(z: float, y: float, tilt: float) -> Transform3D:
 		return Transform3D(Basis(Vector3.UP, -PI / 2) * Basis(Vector3.BACK, deg_to_rad(tilt)), Vector3(2.955, y, z))
 	# The newest: right by the phone
-	notice(self, left.call(-23.4, 1.55, -2.0), Vector2(0.42, 0.6), missing.call("28 November", "late at night, using the payphone on this street.", "He told his sister it kept ringing, and that someone had to answer it."), true)
-	notice(self, left.call(-23.95, 1.45, 3.0), Vector2(0.42, 0.6), missing.call("28 November", "late at night, using the payphone on this street.", ""), true)
-	notice(self, right.call(-19.6, 1.6, 1.5), Vector2(0.42, 0.6), missing.call("19 August", "near the inn.", "Please call. We just want to know."), true, Color(0.56, 0.54, 0.46))
-	notice(self, right.call(-0.3, 1.5, -1.0), Vector2(0.42, 0.6), missing.call("3 March", "on her way home from work.", ""), true, Color(0.5, 0.47, 0.38))
-	notice(self, left.call(-35.2, 1.5, 2.5), Vector2(0.42, 0.6), missing.call("28 November", "using the payphone on this street.", ""), true)
+	notice(self, left.call(-23.4, 1.55, -2.0), Vector2(0.42, 0.6), missing.call(ANSWERED[0], "late at night, using the payphone on this street.", "He told his sister it kept ringing, and that someone had to answer it."), true)
+	notice(self, left.call(-23.95, 1.45, 3.0), Vector2(0.42, 0.6), missing.call(ANSWERED[0], "late at night, using the payphone on this street.", ""), true)
+	notice(self, right.call(-19.6, 1.6, 1.5), Vector2(0.42, 0.6), missing.call(ANSWERED[1], "near the inn.", "Please call. We just want to know."), true, Color(0.56, 0.54, 0.46))
+	notice(self, right.call(-0.3, 1.5, -1.0), Vector2(0.42, 0.6), missing.call(ANSWERED[2], "on her way home from work.", ""), true, Color(0.5, 0.47, 0.38))
+	notice(self, left.call(-35.2, 1.5, 2.5), Vector2(0.42, 0.6), missing.call(ANSWERED[0], "using the payphone on this street.", ""), true)
 	# On the phone itself
 	notice(get_node("Payphone"), _at(-0.36, 1.62, 0.06), Vector2(0.2, 0.09),
 		[["THIS TELEPHONE DOES NOT ACCEPT INCOMING CALLS", 0.016, 0.0]], false, Color(0.85, 0.78, 0.3))

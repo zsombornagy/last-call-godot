@@ -5,13 +5,15 @@ Needs macOS (`say`, `afconvert`) and numpy. Output: audio/call_*.wav, one per li
 the keys in LINES. main.gd reads the same keys, so a line's subtitle and audio stay paired;
 its timing comes from the length of the file.
 
-    VOICE="Daniel" python3 tools/make_voice.py
+    VOICE="Daniel" python3 tools/make_voice.py [key ...]     # all lines, or just these
 """
 import os
 import pathlib
 import subprocess
 import tempfile
+import sys
 import wave
+import zlib
 
 import numpy as np
 
@@ -19,7 +21,7 @@ SR = 22050
 OUT = pathlib.Path(__file__).resolve().parent.parent / "audio"
 VOICE = os.environ.get("VOICE", "Daniel")
 RATE = 138          # words a minute: unhurried
-rng = np.random.default_rng(28)
+rng = np.random.default_rng(28)     # reseeded per line, so one line can be redone alone
 
 # Keep in step with main.gd. The text here is what is spoken; the subtitle text lives there.
 LINES = {
@@ -33,7 +35,7 @@ LINES = {
     # The phone in the maze
     "still_running": "You're still running. Good.",
     "every_street": "Every street here comes back to a phone. I know. I tried them all.",
-    "posters": "The posters on the walls. That's me. The twenty-eighth of November.",
+    "posters": "The posters on the walls. The newest ones are me. The twenty-eighth of November.",
     "same": "I picked up. The same as you.",
     "someone": "Someone has to answer, or it never stops ringing.",
     "thanks": "So, thank you.",
@@ -94,4 +96,7 @@ def save(name, y, peak=0.7):
 
 if __name__ == "__main__":
     for key, text in LINES.items():
+        if len(sys.argv) > 1 and key not in sys.argv[1:]:
+            continue
+        rng = np.random.default_rng(zlib.crc32(key.encode()))
         save(key, line(speak(text)))

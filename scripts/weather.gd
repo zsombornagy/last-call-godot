@@ -8,6 +8,8 @@ var _flash := 0.0
 var lit := false           # a bolt is lighting the scene, flicker and afterglow included
 var _bolt: Tween
 var _flash_light: DirectionalLight3D
+var backlights: Array[Light3D] = []    # other lights the lightning drives, at full energy at 1.0
+var _back_energy: Array[float] = []
 
 signal thunder(delay: float)
 
@@ -131,6 +133,14 @@ func _set_flash(v: float) -> void:
 	RenderingServer.global_shader_parameter_set("lightning", v)
 	_flash_light.light_energy = v * 2.2
 	_flash_light.visible = v > 0.001
+	for i in backlights.size():
+		backlights[i].light_energy = v * _back_energy[i]
+		backlights[i].visible = v > 0.001
+
+
+func add_backlight(l: Light3D, energy: float) -> void:
+	backlights.append(l)
+	_back_energy.append(energy)
 
 
 func _process(_dt: float) -> void:

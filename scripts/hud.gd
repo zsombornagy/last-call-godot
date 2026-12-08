@@ -5,10 +5,15 @@ extends CanvasLayer
 signal resume
 signal quality_changed(level: int)
 signal rain_changed(v: float)
+signal volume_changed(v: float)
+signal fullscreen_changed(on: bool)
+signal resolution_changed(i: int)
 
 const LIGHT := preload("res://fonts/BarlowCondensed-Light.ttf")
 const MEDIUM := preload("res://fonts/BarlowCondensed-Medium.ttf")
 const INK := Color(0.93, 0.92, 0.88)
+## Render resolution, as a fraction of the window. Auto adjusts it to hold the frame rate.
+const RESOLUTIONS := [["Auto", 0.0], ["100%", 1.0], ["85%", 0.85], ["70%", 0.7], ["50%", 0.5]]
 
 var title: Control
 var subtitle: Label
@@ -17,6 +22,10 @@ var fps: Label
 var menu: Control
 var fade: ColorRect
 var quality: OptionButton
+var resolution: OptionButton
+var rain: HSlider
+var volume: HSlider
+var fullscreen: CheckButton
 var dot: ColorRect
 var _sub_tween: Tween
 
@@ -104,7 +113,7 @@ func _build_menu() -> void:
 	col.add_theme_constant_override("separation", 20)
 	col.custom_minimum_size.x = 560
 	menu.add_child(col)
-	_pin(col, 0, 0.5, Vector2(112, -330))
+	_pin(col, 0, 0.5, Vector2(112, -370))
 	_label("Paused", LIGHT, 84, col)
 
 	quality = OptionButton.new()
@@ -112,21 +121,26 @@ func _build_menu() -> void:
 		quality.add_item(q)
 	quality.item_selected.connect(func(i): quality_changed.emit(i))
 	_row(col, "Graphics", quality)
-	var s := HSlider.new()
-	s.max_value = 1.0
-	s.step = 0.05
-	s.value = 1.0
-	s.value_changed.connect(func(v): rain_changed.emit(v))
-	_row(col, "Rain", s)
-	var v := HSlider.new()
-	v.max_value = 1.0
-	v.step = 0.05
-	v.value = 1.0
-	v.value_changed.connect(func(x): AudioServer.set_bus_volume_db(0, linear_to_db(maxf(x, 0.0001))))
-	_row(col, "Volume", v)
-	var fs := CheckButton.new()
-	fs.toggled.connect(func(on): DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED))
-	_row(col, "Fullscreen", fs)
+	resolution = OptionButton.new()
+	for r in RESOLUTIONS:
+		resolution.add_item(r[0])
+	resolution.item_selected.connect(func(i): resolution_changed.emit(i))
+	_row(col, "Resolution", resolution)
+	rain = HSlider.new()
+	rain.max_value = 1.0
+	rain.step = 0.05
+	rain.value = 1.0
+	rain.value_changed.connect(func(v): rain_changed.emit(v))
+	_row(col, "Rain", rain)
+	volume = HSlider.new()
+	volume.max_value = 1.0
+	volume.step = 0.05
+	volume.value = 1.0
+	volume.value_changed.connect(func(v): volume_changed.emit(v))
+	_row(col, "Volume", volume)
+	fullscreen = CheckButton.new()
+	fullscreen.toggled.connect(func(on): fullscreen_changed.emit(on))
+	_row(col, "Fullscreen", fullscreen)
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 16)
 	col.add_child(buttons)

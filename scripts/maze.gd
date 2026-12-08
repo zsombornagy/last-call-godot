@@ -348,8 +348,9 @@ func _story() -> void:
 			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 				if not is_open(i + d.x, j + d.y):
 					walls.append([i, j, d])
-	var dates := ["28 November", "19 August", "3 March", "28 November", "11 January", "28 November", "2 October", "28 November"]
-	var writing := ["DON'T PICK UP", "IT ALWAYS COMES BACK", "SOMEONE HAS TO ANSWER", "I WAS HERE 28 NOV", "WHICH WAY DID I COME", "IIII IIII IIII IIII IIII IIII IIII IIII I"]
+	var who: Array = Alley.ANSWERED
+	var order := [0, 1, 2, 0, 3, 0, 4, 0]      # the caller most of all: the newest
+	var writing := ["dont_pick_up", "comes_back", "someone", "was_here", "which_way", "tally"]
 	for k in 14:
 		var w: Array = walls[_rng.randi() % walls.size()]
 		var d: Vector2i = w[2]
@@ -358,16 +359,8 @@ func _story() -> void:
 		var basis := Basis(Vector3.UP, atan2(-d.x, -d.y)) * Basis(Vector3.BACK, deg_to_rad(_rng.randf_range(-4, 4)))
 		var xf := Transform3D(basis, at + along + Vector3(0, _rng.randf_range(1.35, 1.75), 0) - global_position)
 		if k % 2 == 0:
-			alley.notice(self, xf, Vector2(0.42, 0.6), [["MISSING", 0.07, 0.0], ["HAVE YOU SEEN HIM?", 0.028, 0.012],
-				["Last seen " + dates[k / 2 % dates.size()] + ", using the payphone on this street.", 0.022, 0.0]], true, Color(0.6, 0.59, 0.55).darkened(_rng.randf() * 0.25))
+			var o: int = order[k / 2 % order.size()]
+			alley.notice(self, xf, Vector2(0.42, 0.6), Alley.missing(who[o], "using the payphone on this street."), true,
+				Color(0.6, 0.59, 0.55).darkened(_rng.randf() * 0.25 + o * 0.05))
 		else:
-			var t := Label3D.new()
-			t.text = writing[k / 2 % writing.size()]
-			t.font = load("res://fonts/BarlowCondensed-Medium.ttf")
-			t.font_size = 96
-			t.pixel_size = 0.004
-			t.modulate = Color(0.8, 0.8, 0.76, 0.7)
-			t.shaded = true
-			t.double_sided = false
-			add_child(t)
-			t.transform = xf
+			Alley.chalk(self, xf, writing[k / 2 % writing.size()], 0.55)

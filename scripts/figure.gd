@@ -43,13 +43,27 @@ func vanish() -> void:
 	vanished.emit()
 
 
-## A bolt has struck: you see it in the flash only if you are facing it now.
-func glimpse() -> void:
+## A bolt has struck: you see it in the flash only if you are facing it now. Returns
+## whether you did.
+func glimpse() -> bool:
 	var cam := get_viewport().get_camera_3d()
 	if not present or cam == null:
-		return
+		return false
 	var to := (global_position + Vector3(0, 1.2, 0) - cam.global_position).normalized()
 	_seen = to.dot(-cam.global_basis.z) > reveal_cone
+	return _seen
+
+
+## In the dark between flashes it closes most of the distance to `toward`, but stops
+## `keep` metres short: each time the lightning comes it is nearer.
+func lunge(toward: Vector3, keep: float, frac := 0.6) -> void:
+	var d := toward - _base.origin
+	d.y = 0
+	var nd := maxf(d.length() * frac, keep)
+	if nd >= d.length():
+		return
+	_base.origin += d.normalized() * (d.length() - nd)
+	_base.basis = Basis(Vector3.UP, atan2(d.x, d.z))
 
 
 func _process(dt: float) -> void:

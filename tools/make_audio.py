@@ -218,47 +218,32 @@ def misc():
 
 
 def footstep(run):
-    """A shoe on wet asphalt. The heel lands with a dull, non-tonal thud and a hard tick,
-    water squelches out from under the sole and the toe rolls down after it with a short
-    scuff; then a few drops patter back down. A touch of the alley walls on the end."""
-    sec = 0.55
+    """A shoe on wet asphalt, heard through rain: mostly felt rather than heard. A soft,
+    muffled heel and the toe rolling down after it, a faint wet slap where the sole meets
+    the film of water, and a little grit. Nothing tonal, nothing that chirps."""
+    sec = 0.4
     n = int(sec * SR)
     x = np.zeros(n)
-    heel_t = 0.003
-    toe_t = heel_t + (rng.uniform(0.04, 0.065) if run else rng.uniform(0.075, 0.11))
-    hard = 1.4 if run else 1.0
-    for at, g in [(heel_t, 1.0), (toe_t, rng.uniform(0.35, 0.55))]:
+    heel_t = 0.004
+    toe_t = heel_t + (rng.uniform(0.045, 0.07) if run else rng.uniform(0.08, 0.12))
+    for at, g in [(heel_t, 1.0), (toe_t, rng.uniform(0.4, 0.6))]:
         i = int(at * SR)
         m = n - i
         tt = np.arange(m) / SR
-        g *= hard
-        # Body: low noise through a broad resonance, no pitch to it
-        lo = rng.uniform(70, 110)
-        body = band(rng.standard_normal(m), lo, rng.uniform(500, 800), 0.5) * np.exp(-tt / rng.uniform(0.014, 0.022)) * np.minimum(tt / 0.0012, 1)
-        # Tick: the sole's edge on grit
-        tick = band(rng.standard_normal(m), 2500, 10000) * np.exp(-tt / 0.0018) * 0.35
-        # Squelch: water forced out, a fizzy band of noise broken up into droplets
-        grain = np.abs(band(rng.standard_normal(m), 30, 400))
-        squelch = band(rng.standard_normal(m), 700, 3800) * grain / (grain.std() + 1e-9) * (1 - np.exp(-tt / 0.006)) * np.exp(-tt / (0.05 if run else 0.035)) * 0.42
-        x[i:] += (body * 1.6 + tick + squelch) * g
-    # Scuff as the foot rolls from heel to toe
-    i = int(heel_t * SR)
-    m = int((toe_t - heel_t + 0.04) * SR)
-    w = np.sin(np.pi * np.linspace(0, 1, m)) ** 2
-    x[i:i + m] += band(rng.standard_normal(m), 1200, 6000) * w * (0.08 if run else 0.05)
-    # Bubbles from the splash, and drops that land a moment later
-    for _ in range(rng.integers(4, 9) if run else rng.integers(2, 5)):
-        place(x, bubble(rng.uniform(1100, 3200), rng.uniform(0.003, 0.008)) * rng.uniform(0.04, 0.16), int(rng.uniform(0.01, 0.07) * SR))
-    for _ in range(rng.integers(4, 9) if run else rng.integers(1, 4)):
-        m = int(0.006 * SR)
-        d = band(rng.standard_normal(m), 1500, 7000) * np.exp(-np.arange(m) / SR / 0.0015)
-        at = int(rng.uniform(0.1, 0.32) * SR)
-        x[at:at + m] += d * rng.uniform(0.04, 0.12)
-    # Early reflections off the walls either side, darker than the direct sound
-    dry = x.copy()
-    for d, g in [(0.011, 0.22), (0.019, 0.17), (0.029, 0.12), (0.043, 0.08), (0.061, 0.05)]:
-        k = int(d * SR)
-        x[k:] += band(dry, 100, 3000)[:n - k] * g
+        g *= 1.3 if run else 1.0
+        # Muffled body: low noise, softly attacked, quickly gone
+        body = band(rng.standard_normal(m), rng.uniform(60, 90), rng.uniform(320, 480), 0.5) * np.minimum(tt / 0.003, 1) * np.exp(-tt / 0.018)
+        # Wet slap: a short soft burst of mid noise as the sole flattens the water
+        slap = band(rng.standard_normal(m), 500, 2600, 0.5) * np.minimum(tt / 0.002, 1) * np.exp(-tt / (0.022 if run else 0.016)) * 0.35
+        # Grit under the sole, very quiet
+        grit = band(rng.standard_normal(m), 2500, 7000) * np.exp(-tt / 0.004) * 0.06
+        x[i:] += (body + slap + grit) * g
+    if run:
+        # Spray: a little hiss of water thrown off the shoe
+        i = int(toe_t * SR)
+        m = int(0.12 * SR)
+        tt = np.arange(m) / SR
+        x[i:i + m] += band(rng.standard_normal(m), 1500, 6000) * np.sin(np.pi * np.minimum(tt / 0.12, 1)) ** 2 * 0.05
     return x * np.minimum(1, (n - np.arange(n)) / (0.05 * SR))
 
 
@@ -292,6 +277,49 @@ def footsteps():
     rng = main
 
 
+def stinger(name, sec, low, high, boom, seed):
+    """The sting when you see it: a bowed, dissonant cluster that hits at once and
+    wavers, a low slam under it, a thin screech sliding up, all in a dark wet space."""
+    global rng
+    main, rng = rng, np.random.default_rng(seed)
+    n = int(sec * SR)
+    tt = t(sec)
+    ch = []
+    for c in range(2):
+        x = np.zeros(n)
+        for f0, g in [(f, 1.0) for f in high] + [(f, 0.8) for f in low]:
+            f0 *= rng.uniform(0.997, 1.003)
+            vib = 1 + (0.004 + 0.01 * np.minimum(tt / sec * 2, 1)) * np.sin(2 * np.pi * rng.uniform(5.2, 6.8) * tt + rng.uniform(0, 6))
+            ph = 2 * np.pi * np.cumsum(f0 * vib) / SR
+            # Band-limited saw: a bowed string's bright edge
+            v = sum(np.sin(k * ph) / k for k in range(1, int(7000 / f0) + 1))
+            bow = band(rng.standard_normal(n), f0 * 0.8, f0 * 6) * 0.15
+            e = np.minimum(tt / 0.012, 1) * (0.45 + 0.55 * np.exp(-tt / 0.25)) * np.minimum(1, (sec - tt) / (sec * 0.7)) ** 1.5
+            x += (v + bow) * e * g
+        x /= len(high) + len(low)
+        # Slam: a falling sub thump and a burst of air
+        f = 58 * np.exp(-tt * 1.6) + 30
+        x += np.tanh(2.5 * np.sin(2 * np.pi * np.cumsum(f) / SR)) * np.exp(-tt / 0.5) * boom
+        x += band(rng.standard_normal(n), 150, 7000) * np.exp(-tt / 0.03) * 0.6 * boom
+        # Screech: thin and high, sliding up, fading in after the hit
+        fs = 2300 * (1 + 0.25 * tt / sec)
+        x += np.sin(2 * np.pi * np.cumsum(fs) / SR) * np.minimum(tt / 0.3, 1) * np.exp(-tt / (sec * 0.35)) * 0.06
+        # A dark, wet space: exponentially decaying noise as the impulse response
+        m = int(2.2 * SR)
+        ir = band(rng.standard_normal(m), 150, 5000) * np.exp(-np.arange(m) / SR / 0.55)
+        wet = np.fft.irfft(np.fft.rfft(x, n + m) * np.fft.rfft(ir, n + m), n + m)[:n]
+        ch.append(x + wet / np.abs(wet).max() * np.abs(x).max() * 0.45)
+    out = np.stack(ch, 1)
+    save(name, out * np.minimum(1, (n - np.arange(n)) / (0.3 * SR))[:, None], 0.9)
+    rng = main
+
+
+def stingers():
+    stinger("stinger", 4.0, [146.8, 155.6], [1046.5, 1108.7, 1174.7], 1.0, 66)
+    stinger("stinger_2", 2.4, [130.8], [987.8, 1046.5, 1480.0], 0.6, 67)
+    stinger("stinger_3", 2.4, [164.8, 174.6], [1244.5, 1318.5], 0.6, 68)
+
+
 if __name__ == "__main__":
     rain()
     city()
@@ -303,3 +331,4 @@ if __name__ == "__main__":
     misc()
     footsteps()
     shutter()
+    stingers()

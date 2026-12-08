@@ -144,7 +144,7 @@ func _physics_process(dt: float) -> void:
 			_last_clip = clip
 			_foot.stream = clip
 			_foot.pitch_scale = randf_range(0.93, 1.07)
-			_foot.volume_db = -13.0 + 6.0 * clampf(v / RUN, 0, 1) + randf_range(-1.5, 1.5)
+			_foot.volume_db = -19.0 + 5.0 * clampf(v / RUN, 0, 1) + randf_range(-1.5, 1.5)
 			_foot.play()
 
 

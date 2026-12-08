@@ -44,6 +44,8 @@ Shaders, scripts, neon signage and all audio (synthesised by `tools/make_audio.p
 
 Typeface: [Barlow Condensed](https://github.com/jpt/barlow) by The Barlow Project Authors, SIL Open Font License 1.1 (`fonts/OFL.txt`).
 
+Chalk writing (`art/chalk`, drawn by [`make_chalk.py`](tools/make_chalk.py)) uses the typeface [Rock Salt](https://fonts.google.com/specimen/Rock+Salt) by Sideshow, Apache License 2.0 (`tools/fonts/LICENSE-RockSalt.txt`).
+
 Built with [Godot Engine](https://godotengine.org) (MIT).
 
 ## Voice
