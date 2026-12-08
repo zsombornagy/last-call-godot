@@ -5,6 +5,8 @@ extends Node3D
 var rain: GPUParticles3D
 var splash: GPUParticles3D
 var _flash := 0.0
+var lit := false           # a bolt is lighting the scene, flicker and afterglow included
+var _bolt: Tween
 var _flash_light: DirectionalLight3D
 
 signal thunder(delay: float)
@@ -96,13 +98,31 @@ func set_wetness(v: float) -> void:
 	RenderingServer.global_shader_parameter_set("wetness", v)
 
 
-func strike(strength := 1.0) -> void:
+## A bolt. With `hold` the sky keeps flickering for that many seconds after the first
+## strokes, as a long multi-stroke flash does, before it goes dark again.
+func strike(strength := 1.0, hold := 0.0) -> void:
+	if _bolt:
+		_bolt.kill()
+	lit = true
 	var tw := create_tween()
+	_bolt = tw
 	tw.tween_method(_set_flash, 0.0, strength, 0.03)
 	tw.tween_method(_set_flash, strength, 0.15 * strength, 0.07)
 	tw.tween_interval(0.05)
 	tw.tween_method(_set_flash, 0.15 * strength, 0.85 * strength, 0.03)
-	tw.tween_method(_set_flash, 0.85 * strength, 0.0, 0.55).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	var v := 0.85 * strength
+	var left := hold
+	while left > 0.0:
+		# Sag towards a dim glow, then a restroke, each weaker than the last
+		var low := strength * randf_range(0.22, 0.35)
+		var sag := randf_range(0.12, 0.3)
+		tw.tween_method(_set_flash, v, low, sag).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+		var high := strength * lerpf(0.7, 0.4, 1.0 - left / hold) * randf_range(0.8, 1.1)
+		tw.tween_method(_set_flash, low, high, 0.025)
+		v = high
+		left -= sag + 0.025
+	tw.tween_method(_set_flash, v, 0.0, 0.55).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	tw.tween_callback(func(): lit = false)
 	thunder.emit(randf_range(0.5, 1.6))
 
 

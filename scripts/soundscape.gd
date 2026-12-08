@@ -24,7 +24,7 @@ func setup(phone_pos: Vector3, neon_pos: Vector3) -> void:
 	var lim := AudioEffectHardLimiter.new()
 	lim.ceiling_db = -1.0
 	AudioServer.add_bus_effect(0, lim)
-	rain = _flat("rain_loop", -11, true)
+	rain = _flat("rain_loop", -13, true)
 	city = _flat("city_loop", -17, true)
 	dread = _flat("dread", -5, false)
 	line = _flat("call_picked_up", -4, false)
@@ -82,4 +82,4 @@ func speak(key: String) -> float:
 
 
 func set_rain(v: float) -> void:
-	rain.volume_db = linear_to_db(maxf(v, 0.001)) - 11.0
+	rain.volume_db = linear_to_db(maxf(v, 0.001)) - 13.0

@@ -4,8 +4,9 @@ extends Node3D
 ## backlit, so it will not let you look at it closely: come within `keep_away` metres, or
 ## put your torch on it, and it is gone.
 ##
-## Even while it is there (`present`) it cannot be seen: it only shows in a lightning flash,
-## and only if you were already looking its way when the flash began.
+## Even while it is there (`present`) it cannot be seen: it only shows while a lightning
+## flash lasts, and only if you were already looking its way when the flash began. When
+## the sky goes dark again it is gone, until the next one.
 
 signal vanished
 
@@ -54,10 +55,10 @@ func glimpse() -> void:
 func _process(dt: float) -> void:
 	if not present:
 		return
-	var flash := weather._flash if weather else 0.0
-	if _seen and flash < 0.02 and visible:
+	var lit := weather != null and weather.lit
+	if _seen and not lit:
 		_seen = false
-	visible = _seen and flash >= 0.02
+	visible = _seen and lit
 	_t += dt
 	if walk_to != Vector3.INF:
 		var d := walk_to - global_position

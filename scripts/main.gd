@@ -369,12 +369,18 @@ func _process(dt: float) -> void:
 				sound.phone.play()
 	if state == State.CHASE and figure.present:
 		figure.walk_to = player.global_position
-	if state in [State.TITLE, State.PLAY, State.CHASE, State.MAZE]:
+	var stalked := figure.present and state in [State.CALL, State.CHASE]
+	if state in [State.TITLE, State.PLAY, State.CHASE, State.MAZE] or stalked:
 		_next_bolt -= dt
-		# In the chase the lightning is the only way to see it, so it comes often, rain or not
-		if _next_bolt < 0.0 and (_rain > 0.3 or state == State.CHASE):
-			_next_bolt = randf_range(5, 10) if state == State.CHASE else randf_range(16, 38)
-			weather.strike(randf_range(0.25, 0.6))
+		# While it is out there the lightning is the only way to see it, so it comes often,
+		# rain or not, and lingers a couple of seconds
+		if _next_bolt < 0.0 and (_rain > 0.3 or stalked):
+			if stalked:
+				_next_bolt = randf_range(5, 9)
+				weather.strike(randf_range(0.5, 0.8), randf_range(1.6, 2.4))
+			else:
+				_next_bolt = randf_range(16, 38)
+				weather.strike(randf_range(0.25, 0.6))
 
 
 # --- the call ---------------------------------------------------------------
@@ -425,11 +431,9 @@ func _call() -> void:
 	sound.dread.play()
 	await _say("look", -0.4)
 
-	# One light comes back, and someone is standing in front of it, unseen until you
-	# look that way and the lightning shows them
+	# Someone is standing in the dark street, unseen until you look that way and the
+	# lightning shows them for a moment
 	figure.show_at(Vector3(0.75, 0, -32.6), alley.payphone_pos)
-	alley.mouth_light.power = 1.0
-	sound.one_shot_at("power_up", alley.mouth_light.global_position, 4.0)
 	await _wait(1.5)
 	var held := 0.0
 	while held < 0.5:
@@ -437,8 +441,9 @@ func _call() -> void:
 		var cam := get_viewport().get_camera_3d()
 		var to := (figure.global_position + Vector3(0, 1.2, 0) - cam.global_position).normalized()
 		held = held + get_process_delta_time() if to.dot(-cam.global_basis.z) > 0.9 and not get_tree().paused else 0.0
-	weather.strike(1.0)
+	weather.strike(1.0, 2.2)
 	sound.one_shot("thunder_near", 0.0)
+	_next_bolt = randf_range(5, 7)      # and again, while you are still on the line
 	await _wait(0.55)
 	await _say("run", -0.6)
 	# The cord goes slack; behind you, the shutter goes up

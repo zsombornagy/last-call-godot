@@ -59,16 +59,87 @@ def drops(sec, count, flo, fhi, dec, gain):
     return out
 
 
+def shaped(n, tilt, lo, hi):
+    """Circular noise with a spectral tilt (dB per octave, negative darkens) between
+    gentle high-pass `lo` and low-pass `hi` corners."""
+    f = np.fft.rfftfreq(n, 1 / SR)
+    fm = np.maximum(f, 1.0)
+    g = (fm / 1000) ** (tilt / 6.02) / (1 + (lo / fm) ** 4) / (1 + (fm / hi) ** 2)
+    return np.fft.irfft(np.fft.rfft(rng.standard_normal(n)) * g, n)
+
+
+def scatter(n, rate, grain, alpha=1.6):
+    """Circular train of `rate` impacts a second, each a copy of `grain`, with heavy-tailed
+    (Pareto) loudness: a few near drops over a great many faint ones."""
+    imp = np.zeros(n)
+    k = rng.poisson(rate * n / SR)
+    np.add.at(imp, rng.integers(0, n, k), np.minimum(rng.pareto(alpha, k) + 0.2, 12) * rng.choice([-1, 1], k))
+    g = np.zeros(n)
+    g[:len(grain)] = grain
+    return np.fft.irfft(np.fft.rfft(imp) * np.fft.rfft(g), n)
+
+
+def bubble(f, dec, sweep=0.6):
+    """A drop's entrained bubble: a sine gliding upward as it rings out (Minnaert)."""
+    tt = np.arange(int(dec * 7 * SR)) / SR
+    ph = 2 * np.pi * f * (tt + sweep * tt ** 2 / (2 * dec * 7))
+    return np.sin(ph) * np.exp(-tt / dec) * np.minimum(tt / 0.0004, 1)
+
+
+def place(out, s, i):
+    np.add.at(out, (i + np.arange(len(s))) % len(out), s)
+
+
 def rain():
-    sec = 14
-    ch = []
+    """Heavy rain in a narrow street: a dark roar from everywhere, a dense patter on
+    asphalt and puddles, plinks from the puddles, and a few gutters dripping steadily."""
+    global rng
+    # Its own stream, so tweaking it changes no other sound. The shared one still advances
+    # as the earlier rain recipe drew from it, to keep every sound after it as it was.
     for _ in range(2):
-        hiss = band(noise(sec), 900, 9000) * 0.5
-        body = band(noise(sec), 180, 1400) * 0.55
-        tin = drops(sec, 1500, 1800, 5200, 0.004, 1.1)
-        plip = drops(sec, 160, 600, 1500, 0.016, 0.8)
-        ch.append(hiss + body + tin + plip)
-    save("rain_loop", np.stack(ch, 1), 0.6)
+        noise(14), noise(14)
+        for count in (1500, 160):
+            for _ in range(count):
+                rng.uniform(), rng.uniform(), rng.integers(0, 14 * SR)
+    main, rng = rng, np.random.default_rng(31)
+    sec = 14
+    n = sec * SR
+    tt = t(sec)
+    roar_common = shaped(n, -3.0, 90, 2500)
+    ch = []
+    for c in range(2):
+        # The far wash: darker than white noise, with slow gusts (whole cycles per loop)
+        roar = shaped(n, -3.0, 90, 2500) * 0.75 + roar_common * 0.45
+        gust = 1 + 0.18 * np.sin(2 * np.pi * tt * 3 / sec + c) + 0.1 * np.sin(2 * np.pi * tt * 7 / sec + 2 * c)
+        roar *= gust
+        # The patter: thousands of tiny impacts, each a short burst of coloured noise
+        gt = np.arange(int(0.012 * SR)) / SR
+        near_g = band(rng.standard_normal(len(gt)), 600, 5000) * np.exp(-gt / 0.0025)
+        far_g = band(rng.standard_normal(len(gt)), 1200, 7000) * np.exp(-gt / 0.0012)
+        patter = scatter(n, 700, near_g) * 0.05 + scatter(n, 4000, far_g) * 0.02
+        patter *= gust ** 1.5
+        # Drops into puddles: soft rising plinks, mostly faint
+        plink = np.zeros(n)
+        for _ in range(int(sec * 22)):
+            place(plink, bubble(rng.uniform(900, 3400), rng.uniform(0.004, 0.012)) * rng.uniform(0.05, 1) ** 2.5, rng.integers(0, n))
+        # Gutters and awnings dripping into standing water, each at its own pace
+        drip = np.zeros(n)
+        for _ in range(3):
+            period = rng.uniform(0.35, 1.1)
+            f = rng.uniform(380, 900)
+            g = rng.uniform(0.3, 0.8)
+            k = int(sec / period)
+            period = sec / k               # an exact number of drips per loop
+            for j in range(k):
+                at = int(((j + rng.normal(0, 0.06)) * period % sec) * SR)
+                d = bubble(f * rng.uniform(0.92, 1.08), rng.uniform(0.012, 0.025), 0.9)
+                d[:int(0.004 * SR)] += band(rng.standard_normal(int(0.004 * SR)), 800, 6000) * 0.3
+                place(drip, d * g * rng.uniform(0.6, 1.0), at)
+        ch.append(roar * 1.0 + patter + plink * 0.05 + drip * 0.09)
+    x = np.stack(ch, 1)
+    x /= np.sqrt((x ** 2).mean())
+    save("rain_loop", np.tanh(x * 0.28) / 0.28, 0.6)
+    rng = main
 
 
 def city():
@@ -147,35 +218,48 @@ def misc():
 
 
 def footstep(run):
-    """A shoe on wet asphalt: heel strike, then the roll onto the toe, each with a hard
-    contact click, a dull thump through the sole, a smear of water and a few flung drops."""
-    sec = 0.42
+    """A shoe on wet asphalt. The heel lands with a dull, non-tonal thud and a hard tick,
+    water squelches out from under the sole and the toe rolls down after it with a short
+    scuff; then a few drops patter back down. A touch of the alley walls on the end."""
+    sec = 0.55
     n = int(sec * SR)
     x = np.zeros(n)
-    heel_t = 0.004
-    toe_t = heel_t + (rng.uniform(0.045, 0.07) if run else rng.uniform(0.08, 0.12))
-    for at, g in [(heel_t, 1.0), (toe_t, rng.uniform(0.45, 0.65))]:
+    heel_t = 0.003
+    toe_t = heel_t + (rng.uniform(0.04, 0.065) if run else rng.uniform(0.075, 0.11))
+    hard = 1.4 if run else 1.0
+    for at, g in [(heel_t, 1.0), (toe_t, rng.uniform(0.35, 0.55))]:
         i = int(at * SR)
         m = n - i
         tt = np.arange(m) / SR
-        g *= 1.35 if run else 1.0
-        # Sole thump: a low, quickly damped resonance (shoe and slab)
-        f0 = rng.uniform(95, 140)
-        thump = np.sin(2 * np.pi * f0 * tt) * np.exp(-tt / 0.022) * 0.9
-        # Contact click: broadband, a few milliseconds, the hard grit of asphalt
-        click = band(rng.standard_normal(m), 1800, 9000) * np.exp(-tt / 0.0035) * 0.8
-        grit = (rng.random(m) > 0.985) * rng.standard_normal(m) * np.exp(-tt / 0.03) * 0.35
-        # Water pressed out from under the sole: a soft filtered swish with a slower rise
-        smear = band(rng.standard_normal(m), 700, 4200) * (1 - np.exp(-tt / 0.008)) * np.exp(-tt / (0.06 if run else 0.045)) * 0.5
-        x[i:] += (thump + click + band(grit, 2000, 8000) + smear) * g
-    # Flung droplets: short upward chirps that land a moment later
-    for _ in range(rng.integers(3, 8) if run else rng.integers(1, 4)):
-        i = int(rng.uniform(0.02, 0.25) * SR)
-        m = int(0.03 * SR)
-        tt = np.arange(m) / SR
-        f = rng.uniform(1400, 3200)
-        x[i:i + m] += np.sin(2 * np.pi * (f * tt + f * 6 * tt ** 2)) * np.exp(-tt / 0.006) * rng.uniform(0.05, 0.18)
-    return x * np.minimum(1, (n - np.arange(n)) / (0.04 * SR))
+        g *= hard
+        # Body: low noise through a broad resonance, no pitch to it
+        lo = rng.uniform(70, 110)
+        body = band(rng.standard_normal(m), lo, rng.uniform(500, 800), 0.5) * np.exp(-tt / rng.uniform(0.014, 0.022)) * np.minimum(tt / 0.0012, 1)
+        # Tick: the sole's edge on grit
+        tick = band(rng.standard_normal(m), 2500, 10000) * np.exp(-tt / 0.0018) * 0.35
+        # Squelch: water forced out, a fizzy band of noise broken up into droplets
+        grain = np.abs(band(rng.standard_normal(m), 30, 400))
+        squelch = band(rng.standard_normal(m), 700, 3800) * grain / (grain.std() + 1e-9) * (1 - np.exp(-tt / 0.006)) * np.exp(-tt / (0.05 if run else 0.035)) * 0.42
+        x[i:] += (body * 1.6 + tick + squelch) * g
+    # Scuff as the foot rolls from heel to toe
+    i = int(heel_t * SR)
+    m = int((toe_t - heel_t + 0.04) * SR)
+    w = np.sin(np.pi * np.linspace(0, 1, m)) ** 2
+    x[i:i + m] += band(rng.standard_normal(m), 1200, 6000) * w * (0.08 if run else 0.05)
+    # Bubbles from the splash, and drops that land a moment later
+    for _ in range(rng.integers(4, 9) if run else rng.integers(2, 5)):
+        place(x, bubble(rng.uniform(1100, 3200), rng.uniform(0.003, 0.008)) * rng.uniform(0.04, 0.16), int(rng.uniform(0.01, 0.07) * SR))
+    for _ in range(rng.integers(4, 9) if run else rng.integers(1, 4)):
+        m = int(0.006 * SR)
+        d = band(rng.standard_normal(m), 1500, 7000) * np.exp(-np.arange(m) / SR / 0.0015)
+        at = int(rng.uniform(0.1, 0.32) * SR)
+        x[at:at + m] += d * rng.uniform(0.04, 0.12)
+    # Early reflections off the walls either side, darker than the direct sound
+    dry = x.copy()
+    for d, g in [(0.011, 0.22), (0.019, 0.17), (0.029, 0.12), (0.043, 0.08), (0.061, 0.05)]:
+        k = int(d * SR)
+        x[k:] += band(dry, 100, 3000)[:n - k] * g
+    return x * np.minimum(1, (n - np.arange(n)) / (0.05 * SR))
 
 
 def shutter():
@@ -200,9 +284,12 @@ def shutter():
 
 
 def footsteps():
+    global rng
+    main, rng = rng, np.random.default_rng(8)
     for k in range(8):
         save(f"step_walk_{k + 1}", footstep(False), 0.55)
         save(f"step_run_{k + 1}", footstep(True), 0.7)
+    rng = main
 
 
 if __name__ == "__main__":

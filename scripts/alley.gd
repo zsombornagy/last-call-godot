@@ -676,7 +676,7 @@ func build_figure() -> Figure:
 	var root := Figure.new()
 	root.name = "Figure"
 	# Soaked black oilcloth: almost no colour, a tight highlight and a rim that catches the
-	# streetlight behind it, so the outline glows wet instead of reading as a cut-out.
+	# light behind it, so the outline glows wet instead of reading as a cut-out.
 	var cloth := _metal(Color(0.01, 0.01, 0.012), 0.22, 0.0)
 	cloth.cull_mode = BaseMaterial3D.CULL_DISABLED
 	cloth.clearcoat_enabled = true
