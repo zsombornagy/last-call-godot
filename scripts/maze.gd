@@ -22,12 +22,14 @@ var links: Array = []       # [from, to] passage pairs that wrap the maze
 var phone: Node3D
 var phone_light: Practical
 var phone_pos := Vector3.ZERO
+var _first: Array[MeshInstance3D] = []      # the first caller's posters; every other one is his from night 2
 var path_to_phone: PackedVector3Array   # walking route from the entry, for the self-test
 var _rng := RandomNumberGenerator.new()
 var _solid: StaticBody3D
 var _ew_row := 0
 var _ns_col := 0
 var _entry_col := 0
+var _plain: Array = []      # [centre, outward normal] of each plain ground-floor wall cell, maze-local
 
 
 func build(a: Alley) -> void:
@@ -176,6 +178,11 @@ func _face(parent: Node, i: int, j: int, d: Vector2i, flats: bool, h: int) -> vo
 		rows = [_pick(ground, k), _pick(["wall_window_centered_medium_01", "wall_window_centered_large_01", "wall_standard_standard_01"], k + 1),
 			_pick(["wall_window_centered_medium_02", "wall_window_centered_large_02"], k + 2)]
 	alley.facade_into(parent, Alley.FLATS if flats else Alley.FACTORY, origin, yaw, 2, rows)
+	# Remember the plain brick cells at street level: the only place for posters and chalk
+	var xf := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw)), origin)
+	for c in 2:
+		if rows[0][c] == "wall_standard_standard_01":
+			_plain.append([xf * Vector3(c * 3.0 + 1.5, 0, 0), xf.basis.z])
 
 
 func _pick(options: Array, k: int) -> Array:
@@ -255,6 +262,42 @@ func _passages() -> void:
 	# From the alley: its back passage heads +Z too, so this one comes out at the near edge
 	c = w + Vector3((_entry_col + 0.5) * S, 0, 0)
 	entry = _passage(Transform3D(south, c - south * Passage.OUT), true, false)
+	_seal_edges()
+
+
+## The open squares on the edge are where passages arrive, but a passage is far narrower
+## than a square: wall up the rest of that edge, and over the passage's roof, so the only
+## way on is through it.
+func _seal_edges() -> void:
+	var tall := STOREYS * 3.0 + 0.5
+	var gap := Passage.W * 0.5 + 0.3          # half the passage, with its wall thickness
+	var mat: Material = Passage._wall_mat
+	for i in size.x:
+		for j in size.y:
+			if not grid[i][j]:
+				continue
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				if i + d.x >= 0 and j + d.y >= 0 and i + d.x < size.x and j + d.y < size.y:
+					continue
+				# Edge line of this square, in maze-local space; `along` runs across it
+				var mid := Vector3((i + 0.5) * S + d.x * S * 0.5, 0, (j + 0.5) * S + d.y * S * 0.5)
+				var along := Vector3(absf(d.y), 0, absf(d.x))
+				var out := Vector3(d.x, 0, d.y)
+				var side := (S * 0.5 - gap)
+				for sgn in [-1.0, 1.0]:
+					_edge_slab(mid + along * sgn * (gap + side * 0.5) + out * 0.3 + Vector3(0, tall * 0.5, 0), along * side + out.abs() * 0.6 + Vector3(0, tall, 0), mat)
+				var lintel := tall - Passage.H
+				_edge_slab(mid + out * 0.3 + Vector3(0, Passage.H + lintel * 0.5, 0), along * gap * 2.0 + out.abs() * 0.6 + Vector3(0, lintel, 0), mat)
+
+
+func _edge_slab(centre: Vector3, size3: Vector3, mat: Material) -> void:
+	var m := MeshInstance3D.new()
+	m.mesh = BoxMesh.new()
+	m.mesh.size = size3
+	m.position = centre
+	m.material_override = mat
+	add_child(m)
+	_box_collider(centre, size3)
 
 
 func _passage(xf: Transform3D, close_a: bool, close_c: bool) -> Passage:
@@ -305,15 +348,22 @@ func _phone() -> void:
 				dist[n] = dist[c] + 1
 				prev[n] = c
 				queue.append(n)
+	# As far from the entry as the maze goes, a dead end if one is nearly as far, so
+	# finding it means a walk, not a glance down the first corridor
 	var best := start
+	var score := func(c: Vector2i) -> float: return dist[c] + (2.5 if _open_sides(c) == 1 else 0.0)
 	for c: Vector2i in dist:
-		if c.x % 2 == 1 and c.y % 2 == 1 and _open_sides(c) == 1 and dist[c] > dist[best]:
+		if c.x % 2 == 1 and c.y % 2 == 1 and _open_sides(c) < 4 and score.call(c) > score.call(best):
 			best = c
-	# Hang it on the wall opposite the way in
+	# Hang it on a solid wall: opposite the way in at a dead end
 	var face := Vector2i.ZERO
 	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-		if is_open(best.x + d.x, best.y + d.y):
+		if is_open(best.x + d.x, best.y + d.y) and not is_open(best.x - d.x, best.y - d.y):
 			face = -d
+	if face == Vector2i.ZERO:
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			if not is_open(best.x + d.x, best.y + d.y):
+				face = d
 	var wall := square(best.x, best.y) + Vector3(face.x, 0, face.y) * (S * 0.5)
 	var yaw := atan2(-face.x, -face.y)
 	phone = alley.build_payphone(self, Transform3D(Basis(Vector3.UP, yaw), wall - global_position))
@@ -338,29 +388,37 @@ func _open_sides(c: Vector2i) -> int:
 	return k
 
 
-## Posters and writing on the walls: more of the same faces, and the count going up.
+## Posters and writing on the walls: more of the same faces, and the count going up. One
+## to a plain stretch of brick, so nothing lands on a window or on top of something else.
 func _story() -> void:
-	var walls: Array = []
-	for i in range(1, size.x - 1):
-		for j in range(1, size.y - 1):
-			if not grid[i][j]:
-				continue
-			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
-				if not is_open(i + d.x, j + d.y):
-					walls.append([i, j, d])
-	var who: Array = Alley.ANSWERED
+	var spots := _plain.duplicate()
+	# Seeded shuffle, so the maze dresses the same every time
+	for i in range(spots.size() - 1, 0, -1):
+		var j := _rng.randi() % (i + 1)
+		var t: Array = spots[i]
+		spots[i] = spots[j]
+		spots[j] = t
 	var order := [0, 1, 2, 0, 3, 0, 4, 0]      # the caller most of all: the newest
 	var writing := ["dont_pick_up", "comes_back", "someone", "was_here", "which_way", "tally"]
-	for k in 14:
-		var w: Array = walls[_rng.randi() % walls.size()]
-		var d: Vector2i = w[2]
-		var at: Vector3 = square(w[0], w[1]) + Vector3(d.x, 0, d.y) * (S * 0.5 - 0.06)
-		var along := Vector3(-d.y, 0, d.x) * _rng.randf_range(-1.6, 1.6)
-		var basis := Basis(Vector3.UP, atan2(-d.x, -d.y)) * Basis(Vector3.BACK, deg_to_rad(_rng.randf_range(-4, 4)))
-		var xf := Transform3D(basis, at + along + Vector3(0, _rng.randf_range(1.35, 1.75), 0) - global_position)
+	for k in mini(14, spots.size()):
+		var at: Vector3 = spots[k][0]
+		var out: Vector3 = spots[k][1]
+		var along := out.cross(Vector3.UP)
+		var basis := Basis.looking_at(-out) * Basis(Vector3.BACK, deg_to_rad(_rng.randf_range(-3, 3)))
 		if k % 2 == 0:
 			var o: int = order[k / 2 % order.size()]
-			alley.notice(self, xf, Vector2(0.42, 0.6), Alley.missing(who[o], "using the payphone on this street."), true,
-				Color(0.6, 0.59, 0.55).darkened(_rng.randf() * 0.25 + o * 0.05))
+			var xf := Transform3D(basis, at + out * 0.03 + along * _rng.randf_range(-0.8, 0.8) + Vector3(0, _rng.randf_range(1.4, 1.7), 0))
+			var m := alley.poster(self, xf, Alley.ANSWERED[o][3])
+			if o == 0:
+				_first.append(m)
 		else:
-			Alley.chalk(self, xf, writing[k / 2 % writing.size()], 0.55)
+			var xf := Transform3D(basis, at + out * 0.03 + along * _rng.randf_range(-0.15, 0.15) + Vector3(0, _rng.randf_range(1.35, 1.6), 0))
+			Alley.chalk(self, xf, writing[k / 2 % writing.size()], 0.45)
+
+
+func set_night(n: int) -> void:
+	for i in _first.size():
+		var m: StandardMaterial3D = _first[i].material_override
+		var his := n >= 2 and i % 2 == 0
+		m.albedo_texture = load("res://art/posters/%s.png" % ("alex_moran_street" if his else "hanna_oh_street"))
+		m.albedo_color = Color(0.72, 0.72, 0.7) if his or n < 2 else Color(0.52, 0.5, 0.46)

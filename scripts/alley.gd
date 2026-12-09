@@ -16,6 +16,7 @@ var kit := Kit.new()
 var payphone_pos := Vector3(-2.82, 1.0, -21.2)
 var phone_light: Practical
 var back_passage: Passage
+var _first: Array[MeshInstance3D] = []      # the caller's posters in the alley
 var _shutter: Node3D
 var _shutter_body: StaticBody3D
 var mouth_light: Practical
@@ -42,6 +43,7 @@ func _ready() -> void:
 	_neon_sign()
 	_shop()
 	_steam()
+	_street_closed()
 	_posters()
 	_probes()
 
@@ -399,6 +401,29 @@ func _back_door() -> void:
 	_shutter_body.add_child(s)
 	_shutter_body.position = Vector3(-1.5, 1.2, 9.15)
 	add_child(_shutter_body)
+	# A bulkhead over the shutter on its own supply: when the power goes, it is the light
+	# you run for
+	var b := Practical.new()
+	b.name = "ShutterLamp"
+	b.flicker = Practical.Flicker.FLUORESCENT
+	b.on_mains = false
+	b.transform = _at(-1.5, 2.85, 8.85, 180)
+	add_child(b)
+	var lamp := kit.spawn(b, "industrial_wall_lamp", Transform3D.IDENTITY)
+	for mi in lamp.get_children():
+		for i in mi.get_surface_override_material_count():
+			var m: Material = mi.get_surface_override_material(i)
+			if m is BaseMaterial3D:
+				m = m.duplicate()
+				mi.set_surface_override_material(i, m)
+				b.add_glow_material(m, Color(1.0, 0.82, 0.6), 2.2)
+	var o := OmniLight3D.new()
+	o.position = Vector3(0, -0.1, 0.35)
+	o.omni_range = 6.0
+	o.light_color = Color(1.0, 0.82, 0.6)
+	o.light_energy = 1.5
+	o.shadow_enabled = true
+	b.add_light(o)
 	if Engine.is_editor_hint():
 		return
 	back_passage = Passage.new()
@@ -457,7 +482,8 @@ func _wall_lamp(x: float, y: float, z: float, yaw: float, colour: Color, energy:
 
 
 func _lights() -> void:
-	_wall_lamp(-3, 5.0, -2.0, 90, SODIUM, 26)
+	# Low enough that you see the lamp the first wall is lit by, from where you start
+	_wall_lamp(-3, 3.8, -2.0, 90, SODIUM, 11)
 	_wall_lamp(3, 5.2, -29.6, -90, SODIUM, 24)
 	_wall_lamp(-9, 4.2, -13.4, 90, Color(0.75, 0.88, 1.0), 9, 9.0)
 	# Bulkhead lamp over the warehouse door
@@ -532,6 +558,68 @@ func _lights() -> void:
 	flash_backlight.shadow_enabled = true
 	flash_backlight.light_volumetric_fog_energy = 1.5
 	flash_backlight.visible = false
+
+
+## The street beyond the mouth is closed off: a temporary site fence across the whole
+## width, striped boards in front of it. It is what stops you, and you can see that it is.
+func _street_closed() -> void:
+	var root := Node3D.new()
+	root.name = "StreetClosed"
+	root.position = Vector3(0, 0, -39.45)
+	add_child(root)
+	var steel := _metal(Color(0.45, 0.46, 0.47), 0.35, 0.85)
+	var concrete := _metal(Color(0.32, 0.31, 0.29), 0.9, 0.0)
+	var mesh := ShaderMaterial.new()
+	mesh.shader = load("res://shaders/chainlink.gdshader")
+	var stripes := StandardMaterial3D.new()
+	stripes.albedo_texture = load("res://art/posters/barrier_stripes.png")
+	stripes.roughness = 0.4
+	stripes.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var panels := 3
+	var pw := 6.4 / panels
+	mesh.set_shader_parameter("panel", Vector2(pw - 0.06, 1.94))
+	for i in panels:
+		var x := -3.2 + pw * (i + 0.5)
+		var lean := Basis(Vector3.RIGHT, deg_to_rad(_rng.randf_range(-1.5, 1.5))) * Basis(Vector3.UP, deg_to_rad(_rng.randf_range(-2, 2)))
+		var panel := Node3D.new()
+		panel.transform = Transform3D(lean, Vector3(x, 0, _rng.randf_range(-0.05, 0.05)))
+		root.add_child(panel)
+		# Frame: two uprights, top and bottom rails
+		for sx in [-1, 1]:
+			var post := MeshInstance3D.new()
+			post.mesh = CylinderMesh.new()
+			post.mesh.top_radius = 0.02
+			post.mesh.bottom_radius = 0.02
+			post.mesh.height = 2.0
+			post.position = Vector3(sx * (pw * 0.5 - 0.03), 1.1, 0)
+			post.material_override = steel
+			panel.add_child(post)
+			# Concrete foot the upright stands in
+			_box(Vector3(sx * (pw * 0.5 - 0.03), 0.07, 0), Vector3(0.22, 0.14, 0.62), concrete, panel)
+		for y in [0.12, 2.08]:
+			var rail := MeshInstance3D.new()
+			rail.mesh = CylinderMesh.new()
+			rail.mesh.top_radius = 0.017
+			rail.mesh.bottom_radius = 0.017
+			rail.mesh.height = pw - 0.06
+			rail.rotation_degrees.z = 90
+			rail.position = Vector3(0, y, 0)
+			rail.material_override = steel
+			panel.add_child(rail)
+		var wire := MeshInstance3D.new()
+		wire.mesh = QuadMesh.new()
+		wire.mesh.size = Vector2(pw - 0.06, 1.94)
+		wire.position = Vector3(0, 1.1, 0)
+		wire.material_override = mesh
+		panel.add_child(wire)
+		# A striped board clipped across the front of each panel
+		var board := MeshInstance3D.new()
+		board.mesh = QuadMesh.new()
+		board.mesh.size = Vector2(pw - 0.2, 0.22)
+		board.material_override = stripes
+		board.position = Vector3(0, 0.95, 0.04)
+		board.rotation_degrees.z = _rng.randf_range(-2, 2)
+		panel.add_child(board)
 
 
 ## Blade sign reading 여관 ("inn"), bent from real tube geometry stroke by stroke.
@@ -765,83 +853,61 @@ static func chalk(parent: Node, xf: Transform3D, piece: String, scale := 1.0) ->
 	return d
 
 
-## A paper notice pasted to a wall, soaked through. `lines` are [text, size, gap after].
-func notice(parent: Node, xform: Transform3D, size: Vector2, lines: Array, photo := false, paper := Color(0.6, 0.59, 0.55)) -> Node3D:
-	var root := Node3D.new()
-	root.name = "Notice"
-	root.transform = xform
-	parent.add_child(root, true)
-	var sheet := _metal(paper, 0.35, 0.0)
-	sheet.specular_mode = BaseMaterial3D.SPECULAR_SCHLICK_GGX
-	_box(Vector3(0, 0, 0.002), Vector3(size.x, size.y, 0.002), sheet, root, false)
-	var y := size.y * 0.5 - 0.04
-	if photo:
-		# A dark photocopied photo: just a head and shoulders in grey murk
-		var ph := _box(Vector3(0, y - 0.13, 0.0045), Vector3(0.16, 0.2, 0.001), _metal(Color(0.42, 0.42, 0.4), 0.5, 0.0), root, false)
-		var head := MeshInstance3D.new()
-		head.mesh = SphereMesh.new()
-		head.mesh.radius = 0.035
-		head.mesh.height = 0.08
-		head.position = Vector3(0, 0.025, 0.0015)
-		head.scale = Vector3(1, 1, 0.05)
-		head.material_override = _metal(Color(0.1, 0.1, 0.1), 0.6, 0.0)
-		ph.add_child(head)
-		var sh := _box(Vector3(0, -0.07, 0.0015), Vector3(0.12, 0.06, 0.001), head.material_override, ph, false)
-		sh.name = "Shoulders"
-		y -= 0.26
-	for l in lines:
-		var t := Label3D.new()
-		t.text = l[0]
-		t.font = load("res://fonts/BarlowCondensed-Medium.ttf")
-		t.font_size = 64
-		t.pixel_size = l[1] / 64.0
-		t.modulate = Color(0.04, 0.04, 0.05)
-		t.outline_size = 0
-		t.shaded = true
-		t.double_sided = false
-		t.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		t.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-		t.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		t.width = (size.x - 0.05) / t.pixel_size
-		t.position = Vector3(0, y, 0.005)
-		root.add_child(t)
-		# Label3D wraps by itself; estimate how many lines it made (Barlow Condensed runs
-		# about 0.42 em a character) to know where the next one starts
-		var rows := ceili(l[0].length() * l[1] * 0.42 / (size.x - 0.05))
-		y -= l[1] * 1.2 * rows + l[2]
-	return root
+## A poster or sticker printed by tools/make_posters.py (art/posters/`key`.png, at 2000 px
+## a metre), pasted flat on a wall. `xform` faces out of the wall.
+func poster(parent: Node, xform: Transform3D, key: String) -> MeshInstance3D:
+	var tex: Texture2D = load("res://art/posters/%s.png" % key)
+	var m := MeshInstance3D.new()
+	m.name = "Poster"
+	m.mesh = QuadMesh.new()
+	m.mesh.size = Vector2(tex.get_width(), tex.get_height()) / 2000.0
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = tex
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR      # torn-off tabs
+	mat.alpha_scissor_threshold = 0.5
+	mat.roughness = 0.5            # soaked paper has a sheen
+	mat.albedo_color = Color(0.72, 0.72, 0.7)      # grey, wet paper; white glows in the dark
+	m.material_override = mat
+	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	m.transform = xform.translated_local(Vector3(0, 0, 0.004))
+	parent.add_child(m)
+	return m
 
 
-## A missing poster's lines. `who` is [name, "HIM" or "HER", last seen].
-static func missing(who: Array, where: String, extra := "") -> Array:
-	var l := [["MISSING", 0.07, 0.0], [who[0], 0.036, 0.006], ["HAVE YOU SEEN " + who[1] + "?", 0.026, 0.01], ["Last seen " + who[2] + ", " + where, 0.022, 0.01]]
-	if extra != "":
-		l.append([extra, 0.02, 0.0])
-	return l
+## From the second night, whoever answered last night is missing too: his poster goes up
+## by the phone over one of hers, and hers are a few weeks older.
+func set_night(n: int) -> void:
+	if _first.is_empty():
+		return
+	var mine: StandardMaterial3D = _first[1].material_override
+	mine.albedo_texture = load("res://art/posters/%s.png" % ("alex_moran_phone" if n >= 2 else "hanna_oh_phone"))
+	mine.albedo_color = Color(0.72, 0.72, 0.7)
+	for i in [0, 2]:
+		_first[i].material_override.albedo_color = Color(0.52, 0.5, 0.46) if n >= 2 else Color(0.72, 0.72, 0.7)
 
 
-## Everyone who answered the phone, newest first. The first is the caller.
-const ANSWERED := [["JAMES OH", "HIM", "28 November"], ["PETER LANG", "HIM", "19 August 2023"], ["MINA SEO", "HER", "3 March 2019"],
-	["ANNA REYES", "HER", "11 January 2016"], ["DAVID PARK", "HIM", "2 October 2012"]]
+## Everyone who answered the phone, newest first: [name, "HIM"/"HER", last seen, their
+## poster in the maze]. The first is the caller. Keep in step with tools/make_posters.py.
+const ANSWERED := [["HANNA OH", "HER", "28 November", "hanna_oh_street"], ["PETER LANG", "HIM", "19 August 2023", "peter_lang_street"],
+	["MINA SEO", "HER", "3 March 2019", "mina_seo_street"], ["ANNA REYES", "HER", "11 January 2016", "anna_reyes_street"],
+	["DAVID PARK", "HIM", "2 October 2012", "david_park_street"]]
 
 
 ## The story on the walls: everyone who answered this phone, and when. The caller's
 ## posters, the newest, are by the phone; the older ones, other people, further off.
 func _posters() -> void:
-	var missing := func(who: Array, where: String, extra: String) -> Array: return Alley.missing(who, where, extra)
 	var left := func(z: float, y: float, tilt: float) -> Transform3D:
 		return Transform3D(Basis(Vector3.UP, PI / 2).rotated(Vector3.RIGHT, 0) * Basis(Vector3.BACK, deg_to_rad(tilt)), Vector3(-2.955, y, z))
 	var right := func(z: float, y: float, tilt: float) -> Transform3D:
 		return Transform3D(Basis(Vector3.UP, -PI / 2) * Basis(Vector3.BACK, deg_to_rad(tilt)), Vector3(2.955, y, z))
 	# The newest: right by the phone
-	notice(self, left.call(-23.4, 1.55, -2.0), Vector2(0.42, 0.6), missing.call(ANSWERED[0], "late at night, using the payphone on this street.", "He told his sister it kept ringing, and that someone had to answer it."), true)
-	notice(self, left.call(-23.95, 1.45, 3.0), Vector2(0.42, 0.6), missing.call(ANSWERED[0], "late at night, using the payphone on this street.", ""), true)
-	notice(self, right.call(-19.6, 1.6, 1.5), Vector2(0.42, 0.6), missing.call(ANSWERED[1], "near the inn.", "Please call. We just want to know."), true, Color(0.56, 0.54, 0.46))
-	notice(self, right.call(-0.3, 1.5, -1.0), Vector2(0.42, 0.6), missing.call(ANSWERED[2], "on her way home from work.", ""), true, Color(0.5, 0.47, 0.38))
-	notice(self, left.call(-35.2, 1.5, 2.5), Vector2(0.42, 0.6), missing.call(ANSWERED[0], "using the payphone on this street.", ""), true)
+	_first = [poster(self, left.call(-23.35, 1.55, -2.0), "hanna_oh_sister"),
+		poster(self, left.call(-24.0, 1.45, 3.0), "hanna_oh_phone"),
+		poster(self, left.call(-35.2, 1.5, 2.5), "hanna_oh_street")]
+	poster(self, right.call(-19.6, 1.6, 1.5), "peter_lang_inn")
+	poster(self, right.call(-0.3, 1.5, -1.0), "mina_seo_work")
 	# On the phone itself
-	notice(get_node("Payphone"), _at(-0.36, 1.62, 0.06), Vector2(0.2, 0.09),
-		[["THIS TELEPHONE DOES NOT ACCEPT INCOMING CALLS", 0.016, 0.0]], false, Color(0.85, 0.78, 0.3))
+	poster(get_node("Payphone"), _at(-0.36, 1.62, 0.06), "phone_sticker")
 
 
 func _probes() -> void:

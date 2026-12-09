@@ -3,7 +3,8 @@ render_mode diffuse_burley, specular_schlick_ggx, cull_disabled;
 // Interior mapping: each 3 m facade cell gets a ray-traced fake room behind the glass.
 // No geometry, no textures. The room box (walls, floor, ceiling) is traced first, then
 // flat "cards" standing at fixed depths are layered over it back to front: furniture against
-// the back wall, a sofa or a table, a hanging lamp, sometimes a person.
+// the back wall, a sofa or a table, a hanging lamp. No people: drawn flat, they read as
+// cut-outs.
 // Everything varies by a per-window hash: wallpaper, pictures, a doorway to a lit hall,
 // curtains or blinds, a TV, lights off.
 #include "include/common.gdshaderinc"
@@ -53,10 +54,14 @@ vec3 shelves(vec2 p, float pitch, float seed, float fill) {
 	float hh = hash12(vec2(slot, row) + seed);
 	float tall = 0.5 + 0.4 * hash12(vec2(slot * 1.7, row + seed));
 	vec3 c = 0.5 + 0.5 * cos(6.283 * (hh * 1.3 + vec3(0.0, 0.18, 0.42)));
-	c = mix(vec3(0.62, 0.55, 0.45), c, fill) * (0.55 + 0.45 * smoothstep(0.0, 0.25, fract(p.x / wide)));
+	// Faded packaging under dim strip lights, not a box of crayons
+	c = mix(vec3(dot(c, vec3(0.33))), c, 0.35) * 0.6;
+	// Each pack rounds off at its sides and sits in its shelf's shadow at the bottom
+	float fy0 = clamp((fy - 0.06) / max(tall, 0.01), 0.0, 1.0);
+	c = mix(vec3(0.62, 0.55, 0.45), c, fill) * (0.55 + 0.45 * smoothstep(0.0, 0.25, fract(p.x / wide)) * smoothstep(1.0, 0.75, fract(p.x / wide))) * (0.55 + 0.45 * fy0);
 	float gap = step(hh, 0.12);
 	// Labels: a pale band across most packs
-	c = mix(c, vec3(0.92), step(0.35, hh) * step(abs(fy - 0.06 - tall * 0.45), 0.05) * fill);
+	c = mix(c, vec3(0.5), step(0.35, hh) * step(abs(fy - 0.06 - tall * 0.45), 0.05) * fill);
 	// Bottles: narrow the top of tall slim items into a neck
 	float fx = fract(p.x / wide) - 0.5;
 	float neck = step(0.75, hash12(vec2(slot, row) + seed + 3.0)) * step(tall * 0.7, fy - 0.06) * step(0.18, abs(fx));
@@ -170,9 +175,9 @@ void fragment() {
 	vec3 room = mix(col * lam * warm, col, clamp(extra, 0.0, 1.0));
 
 	// --- cards, back to front ------------------------------------------------
-	// Against the back wall: bookcase, wardrobe or bed
+	// Against the back wall: a wardrobe or a bed
 	vec3 c = card(ro, rd, room_depth - 0.35, hit);
-	float kind = floor(h2 * 3.0);
+	float kind = 1.0 + floor(h2 * 2.0);
 	float bx = 0.5 + h1 * 2.0;
 	if (is_shop < 0.5) {
 		if (kind < 1.0) {
@@ -195,11 +200,9 @@ void fragment() {
 		vec3 g = card(ro, rd, 1.9, hit);
 		float unit = box2(g.xy, vec2(1.2, 0.7), vec2(0.9, 0.7)) * g.z;
 		room = mix(room, shelves(g.xy, 0.35, 19.0, 1.0) * 0.95, unit);
-		// Shop counter with a till, and someone behind it
+		// Shop counter with a till
 		c = card(ro, rd, 1.3, hit);
 		float desk = box2(c.xy, vec2(2.2, 0.5), vec2(0.7, 0.5)) * c.z;
-		float keeper = (disc(c.xy, vec2(2.35, 1.55), 0.12) + box2(c.xy, vec2(2.35, 1.1), vec2(0.22, 0.32))) * c.z * step(0.4, h3);
-		room = mix(room, vec3(0.18, 0.2, 0.22), min(keeper, 1.0));
 		room = mix(room, vec3(0.5, 0.45, 0.4) * (0.7 + 0.3 * step(0.9, c.y)), desk);
 		room += vec3(0.4, 0.9, 0.6) * box2(c.xy, vec2(1.8, 1.08), vec2(0.1, 0.06)) * c.z;
 	}
@@ -222,9 +225,6 @@ void fragment() {
 		if (h3 < 0.5 || tv_room > 0.5) {
 			float sofa = (box2(c.xy, vec2(1.5 + (h1 - 0.5), 0.35), vec2(0.8, 0.35)) + box2(c.xy, vec2(1.5 + (h1 - 0.5), 0.6), vec2(0.85, 0.12))) * c.z;
 			room = mix(room, tint * mid_lit * warm, min(sofa, 1.0));
-			// Someone watching TV: the back of a head and shoulders, rimmed blue
-			float who = (disc(c.xy, vec2(1.5 + (h1 - 0.5) + 0.25, 1.05), 0.11) + box2(c.xy, vec2(1.5 + (h1 - 0.5) + 0.25, 0.8), vec2(0.2, 0.14))) * c.z * tv_room * step(0.3, h2);
-			room = mix(room, vec3(0.015) + tv_col * 0.08, min(who, 1.0));
 		} else {
 			float top = box2(c.xy, vec2(1.5, 0.74), vec2(0.6, 0.03));
 			float legs = box2(vec2(abs(c.x - 1.5), c.y), vec2(0.52, 0.36), vec2(0.03, 0.36));
@@ -245,12 +245,6 @@ void fragment() {
 	room = mix(room, shade_col + warm * 1.6 * smoothstep(0.0, -0.12, sh.y), shade * (1.0 - is_shop));
 	room += warm * 1.2 * exp(-pow(length(sh - vec2(0.0, -0.16)) * 6.0, 2.0)) * c.z * (1.0 - is_shop);
 
-	// Someone standing at the window, looking out. Rare. They breathe.
-	float watcher = step(0.93, hash12(seed + 77.7)) * (1.0 - is_shop) * (1.0 - tv_room);
-	c = card(ro, rd, 0.7, hit);
-	float wx = 1.1 + h3 * 0.8 + sin(TIME * 0.4 + h1 * 6.0) * 0.02;
-	float body = disc(c.xy * vec2(1.0, 0.85), vec2(wx, 1.6 * 0.85), 0.12) + box2(c.xy, vec2(wx, 1.05), vec2(0.24 - 0.06 * smoothstep(1.2, 1.4, c.y), 0.38)) + box2(c.xy, vec2(wx, 0.4), vec2(0.17, 0.4));
-	room = mix(room, vec3(0.004), min(body, 1.0) * c.z * watcher);
 
 	// --- the window dressing ----------------------------------------------------
 	// Curtains, or venetian blinds part-way down, hang right behind the glass
@@ -267,9 +261,10 @@ void fragment() {
 
 	float lit = max(step(1.0 - lit_chance, hash12(seed + 33.3)), is_shop);
 	float tv = tv_room * (1.0 - lit);
-	// Lights off: only the TV, the hall and the watcher's outline remain
+	// Lights off: only the TV and the hall remain
 	vec3 dark = (col * 0.3 + room * 0.15) * vec3(0.25, 0.5, 1.0) * tv * tv_f + room * 0.04 * hall;
 	vec3 em = room * lit + dark;
+	em *= mix(1.0, 0.5, is_shop);      // closed for the night: the strip lights turned down
 
 	// Rain beading and a little dirt on the pane
 	vec2 gp = wall * 38.0;

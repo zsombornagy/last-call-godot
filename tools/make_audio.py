@@ -59,87 +59,14 @@ def drops(sec, count, flo, fhi, dec, gain):
     return out
 
 
-def shaped(n, tilt, lo, hi):
-    """Circular noise with a spectral tilt (dB per octave, negative darkens) between
-    gentle high-pass `lo` and low-pass `hi` corners."""
-    f = np.fft.rfftfreq(n, 1 / SR)
-    fm = np.maximum(f, 1.0)
-    g = (fm / 1000) ** (tilt / 6.02) / (1 + (lo / fm) ** 4) / (1 + (fm / hi) ** 2)
-    return np.fft.irfft(np.fft.rfft(rng.standard_normal(n)) * g, n)
-
-
-def scatter(n, rate, grain, alpha=1.6):
-    """Circular train of `rate` impacts a second, each a copy of `grain`, with heavy-tailed
-    (Pareto) loudness: a few near drops over a great many faint ones."""
-    imp = np.zeros(n)
-    k = rng.poisson(rate * n / SR)
-    np.add.at(imp, rng.integers(0, n, k), np.minimum(rng.pareto(alpha, k) + 0.2, 12) * rng.choice([-1, 1], k))
-    g = np.zeros(n)
-    g[:len(grain)] = grain
-    return np.fft.irfft(np.fft.rfft(imp) * np.fft.rfft(g), n)
-
-
-def bubble(f, dec, sweep=0.6):
-    """A drop's entrained bubble: a sine gliding upward as it rings out (Minnaert)."""
-    tt = np.arange(int(dec * 7 * SR)) / SR
-    ph = 2 * np.pi * f * (tt + sweep * tt ** 2 / (2 * dec * 7))
-    return np.sin(ph) * np.exp(-tt / dec) * np.minimum(tt / 0.0004, 1)
-
-
-def place(out, s, i):
-    np.add.at(out, (i + np.arange(len(s))) % len(out), s)
-
-
 def rain():
-    """Heavy rain in a narrow street: a dark roar from everywhere, a dense patter on
-    asphalt and puddles, plinks from the puddles, and a few gutters dripping steadily."""
-    global rng
-    # Its own stream, so tweaking it changes no other sound. The shared one still advances
-    # as the earlier rain recipe drew from it, to keep every sound after it as it was.
+    """The rain is a field recording now (tools/make_rain.py). This only advances the shared
+    random stream as the old synthesised rain did, so every sound after it stays as it was."""
     for _ in range(2):
         noise(14), noise(14)
         for count in (1500, 160):
             for _ in range(count):
                 rng.uniform(), rng.uniform(), rng.integers(0, 14 * SR)
-    main, rng = rng, np.random.default_rng(31)
-    sec = 14
-    n = sec * SR
-    tt = t(sec)
-    roar_common = shaped(n, -3.0, 90, 2500)
-    ch = []
-    for c in range(2):
-        # The far wash: darker than white noise, with slow gusts (whole cycles per loop)
-        roar = shaped(n, -3.0, 90, 2500) * 0.75 + roar_common * 0.45
-        gust = 1 + 0.18 * np.sin(2 * np.pi * tt * 3 / sec + c) + 0.1 * np.sin(2 * np.pi * tt * 7 / sec + 2 * c)
-        roar *= gust
-        # The patter: thousands of tiny impacts, each a short burst of coloured noise
-        gt = np.arange(int(0.012 * SR)) / SR
-        near_g = band(rng.standard_normal(len(gt)), 600, 5000) * np.exp(-gt / 0.0025)
-        far_g = band(rng.standard_normal(len(gt)), 1200, 7000) * np.exp(-gt / 0.0012)
-        patter = scatter(n, 700, near_g) * 0.05 + scatter(n, 4000, far_g) * 0.02
-        patter *= gust ** 1.5
-        # Drops into puddles: soft rising plinks, mostly faint
-        plink = np.zeros(n)
-        for _ in range(int(sec * 22)):
-            place(plink, bubble(rng.uniform(900, 3400), rng.uniform(0.004, 0.012)) * rng.uniform(0.05, 1) ** 2.5, rng.integers(0, n))
-        # Gutters and awnings dripping into standing water, each at its own pace
-        drip = np.zeros(n)
-        for _ in range(3):
-            period = rng.uniform(0.35, 1.1)
-            f = rng.uniform(380, 900)
-            g = rng.uniform(0.3, 0.8)
-            k = int(sec / period)
-            period = sec / k               # an exact number of drips per loop
-            for j in range(k):
-                at = int(((j + rng.normal(0, 0.06)) * period % sec) * SR)
-                d = bubble(f * rng.uniform(0.92, 1.08), rng.uniform(0.012, 0.025), 0.9)
-                d[:int(0.004 * SR)] += band(rng.standard_normal(int(0.004 * SR)), 800, 6000) * 0.3
-                place(drip, d * g * rng.uniform(0.6, 1.0), at)
-        ch.append(roar * 1.0 + patter + plink * 0.05 + drip * 0.09)
-    x = np.stack(ch, 1)
-    x /= np.sqrt((x ** 2).mean())
-    save("rain_loop", np.tanh(x * 0.28) / 0.28, 0.6)
-    rng = main
 
 
 def city():

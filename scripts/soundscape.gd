@@ -27,7 +27,7 @@ func setup(phone_pos: Vector3, neon_pos: Vector3) -> void:
 	rain = _flat("rain_loop", -13, true)
 	city = _flat("city_loop", -17, true)
 	dread = _flat("dread", -5, false)
-	line = _flat("call_picked_up", -4, false)
+	line = _flat("call_hello", -4, false)
 	phone = _placed("phone_ring", phone_pos, -5.0, 5.0)
 	neon = _placed("neon_buzz", neon_pos, -14.0, 2.0)
 	rain.play()

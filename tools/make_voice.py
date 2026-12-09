@@ -1,13 +1,21 @@
 #!/usr/bin/env python3
-"""Speak the caller's lines with macOS text-to-speech and put them down a bad phone line.
+"""Speak the caller's lines and put them down a bad phone line.
 
-Needs macOS (`say`, `afconvert`) and numpy. Output: audio/call_*.wav, one per line, named by
-the keys in LINES. main.gd reads the same keys, so a line's subtitle and audio stay paired;
-its timing comes from the length of the file.
+The voice is ElevenLabs text-to-speech. Each line's take is kept in tools/voice/<key>.mp3,
+so the phone processing can be redone at no cost; a line with no take is generated only
+if an API key is in ~/.config/elevenlabs/key (or ELEVENLABS_API_KEY), and otherwise falls
+back to macOS `say`. Delete a take to have it generated again.
 
-    VOICE="Daniel" python3 tools/make_voice.py [key ...]     # all lines, or just these
+Needs macOS (`afconvert`, and `say` for the fallback) and numpy. Output: audio/call_*.wav,
+one per line, named by the keys in LINES. main.gd reads the same keys, so a line's
+subtitle and audio stay paired; its timing comes from the length of the file.
+
+    python3 tools/make_voice.py [key ...]     # all lines, or just these
 """
+import json
+import re
 import os
+import urllib.request
 import pathlib
 import subprocess
 import tempfile
@@ -19,34 +27,69 @@ import numpy as np
 
 SR = 22050
 OUT = pathlib.Path(__file__).resolve().parent.parent / "audio"
-VOICE = os.environ.get("VOICE", "Daniel")
+TAKES = pathlib.Path(__file__).resolve().parent / "voice"
+# Voices designed with ElevenLabs Voice Design: "an ordinary man in his early thirties,
+# soft and warm, frightened, talking quietly and quickly into a payphone" and a woman in
+# her late twenties to match.
+VOICES = {"man": "MHR5U9rt7gTyTPX5WhED", "woman": "uoaA62a0O5P8xaNtrwf2"}
+# Who calls on the first night, and who from the second (files call_<key> and call_b_<key>)
+ORDER = ["woman", "man"]
+ELEVEN_MODEL = "eleven_v3"
+VOICE = os.environ.get("VOICE", "Daniel")   # macOS fallback
 RATE = 138          # words a minute: unhurried
 rng = np.random.default_rng(28)     # reseeded per line, so one line can be redone alone
 
-# Keep in step with main.gd. The text here is what is spoken; the subtitle text lives there.
+# Keep in step with main.gd. The text here is what is spoken, with v3 delivery cues in
+# brackets (not spoken); the subtitle text lives in main.gd.
 LINES = {
-    # First call, in the alley
-    "picked_up": "You picked up.",
-    "dont_talk": "Good. Don't hang up, and don't talk.",
-    "power": "They're about to cut the power.",
-    "look": "Now look at the street.",
-    "run": "Run.",
-    "shutter": "The shutter behind you. Go.",
-    # The phone in the maze
-    "still_running": "You're still running. Good.",
-    "every_street": "Every street here comes back to a phone. I know. I tried them all.",
-    "posters": "The posters on the walls. The newest ones are me. The twenty-eighth of November.",
-    "same": "I picked up. The same as you.",
-    "someone": "Someone has to answer, or it never stops ringing.",
-    "thanks": "So, thank you.",
-    "yours": "It's your phone now.",
+    # In the alley: frightened, grateful someone answered
+    "hello": "[breathless] Oh, thank God. Someone picked up.",
+    "stay": "[whispering] Please, don't hang up. Stay on the line with me.",
+    "lights": "[nervous] The lights are going to go out. It always starts with the lights.",
+    "look": "[quietly] Look at the street. Don't let it get close.",
+    "run": "[shouting] Run!",
+    "shutter": "[urgently] The shutter behind you, it's open. Go!",
+    "way_out": "[breathless] There's another phone in there. Find it. It's the way out.",
+    # The phone in the maze: calm now, and sorry
+    "found": "[softly] You found it.",
+    "sorry": "[calm, sad] I'm sorry. I really am. Someone did this to me on the twenty-eighth of November.",
+    "posters": "[calm] Look at the posters. That's everyone who answered before you.",
+    "yours": "[relieved] It's your phone now. [sighs] Thank you.",
+}
+# The second caller, from night 2: whoever answered the night before. Same lines, but for
+# him it was only last night. Files are call_b_<key>.wav.
+LINES_NEXT = {
+    "sorry": "[calm, sad] I'm sorry. I really am. Someone did this to me last night.",
 }
 
 
-def speak(text):
+def api_key():
+    k = os.environ.get("ELEVENLABS_API_KEY")
+    f = pathlib.Path.home() / ".config" / "elevenlabs" / "key"
+    return k or (f.read_text().strip() if f.exists() else None)
+
+
+def eleven(name, voice, text):
+    """One take from ElevenLabs, saved for good, so it is paid for once."""
+    body = {"text": text, "model_id": ELEVEN_MODEL, "voice_settings": {"stability": 0.5}}
+    req = urllib.request.Request(
+        f"https://api.elevenlabs.io/v1/text-to-speech/{voice}?output_format=mp3_44100_128",
+        data=json.dumps(body).encode(), headers={"xi-api-key": api_key(), "Content-Type": "application/json"})
+    TAKES.mkdir(exist_ok=True)
+    (TAKES / f"{name}.mp3").write_bytes(urllib.request.urlopen(req).read())
+
+
+def speak(name, voice, text):
+    take = TAKES / f"{name}.mp3"
+    if not take.exists() and api_key() and not voice.endswith("_ID"):
+        eleven(name, voice, text)
     with tempfile.TemporaryDirectory() as d:
         aiff, wav = pathlib.Path(d, "a.aiff"), pathlib.Path(d, "a.wav")
-        subprocess.run(["say", "-v", VOICE, "-r", str(RATE), "-o", str(aiff), text], check=True)
+        if take.exists():
+            aiff = take
+        else:
+            plain = " ".join(re.sub(r"\[[^]]*\]", " ", text).split())
+            subprocess.run(["say", "-v", VOICE, "-r", str(RATE), "-o", str(aiff), plain], check=True)
         subprocess.run(["afconvert", "-f", "WAVE", "-d", f"LEI16@{SR}", "-c", "1", str(aiff), str(wav)], check=True)
         with wave.open(str(wav)) as w:
             x = np.frombuffer(w.readframes(w.getnframes()), "<i2").astype(np.float64) / 32768
@@ -95,8 +138,16 @@ def save(name, y, peak=0.7):
 
 
 if __name__ == "__main__":
-    for key, text in LINES.items():
-        if len(sys.argv) > 1 and key not in sys.argv[1:]:
-            continue
-        rng = np.random.default_rng(zlib.crc32(key.encode()))
-        save(key, line(speak(text)))
+    # Each voice is recorded saying both versions of the lines that differ, so the order
+    # above can change without recording again. Takes: tools/voice/<voice>_<key>[_next].mp3
+    for night, who in enumerate(ORDER):
+        prefix = "b_" if night else ""
+        for key, text in LINES.items():
+            name = prefix + key
+            if len(sys.argv) > 1 and name not in sys.argv[1:]:
+                continue
+            take = f"{who}_{key}"
+            if night and key in LINES_NEXT:
+                text, take = LINES_NEXT[key], take + "_next"
+            rng = np.random.default_rng(zlib.crc32(key.encode()))
+            save(name, line(speak(take, VOICES[who], text)))

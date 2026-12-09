@@ -22,8 +22,8 @@ PIECES = {
     "someone": "SOMEONE HAS\nTO ANSWER",
     "was_here": "I WAS HERE\n28 NOV",
     "which_way": "WHICH WAY\nDID I COME",
-    "tally": "|33",
-    "passage": "|31\nIT ALWAYS COMES BACK",
+    "tally": "|11",       # Hanna Oh, a mark a day since 28 November
+    "passage": "|9\nIT ALWAYS COMES BACK",
 }
 
 

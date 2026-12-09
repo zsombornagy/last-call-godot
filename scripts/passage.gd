@@ -93,7 +93,7 @@ func _ready() -> void:
 	l.light_size = 0.05
 	add_child(l)
 	# Somebody counted
-	Alley.chalk(self, Transform3D(Basis.IDENTITY, Vector3(MID_X - 0.1, 1.45, -LEG - W + 0.01)), "passage", 0.32)
+	Alley.chalk(self, Transform3D(Basis.IDENTITY, Vector3(1.0, 1.45, -LEG - W + 0.01)), "passage", 0.32)      # clear of the bend at x 2.9
 
 
 func _materials() -> void:

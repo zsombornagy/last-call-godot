@@ -2,7 +2,7 @@
 
 ## 3D models and textures
 
-All from [Poly Haven](https://polyhaven.com), released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Attribution isn't required, but these artists deserve it:
+All from [Poly Haven](https://polyhaven.com), a free library of 3D models and textures. They are released under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/), so anyone can use them without asking or giving credit. Each one was scanned or modelled by a volunteer or freelance artist, listed below with the asset they made.
 
 | Asset | Artist |
 |---|---|
@@ -38,9 +38,15 @@ All from [Poly Haven](https://polyhaven.com), released under [CC0 1.0](https://c
 | [Utility Box 02](https://polyhaven.com/a/utility_box_02) | James Ray Cock |
 | [Water Manhole Cover](https://polyhaven.com/a/water_manhole_cover) | Raunox |
 
+## Sound
+
+The rain is a field recording, [rain heavy on balcony in alley slight echo + distant wet city traffic](https://freesound.org/people/kyles/sounds/635627/) by kyles on Freesound, released under CC0. [`make_rain.py`](tools/make_rain.py) cuts it into a seamless loop.
+
+Every other sound (thunder, the ringer, the shutter, footsteps, the stingers) is synthesised by [`make_audio.py`](tools/make_audio.py).
+
 ## Everything else
 
-Shaders, scripts, neon signage and all audio (synthesised by `tools/make_audio.py`) were made for this project.
+Shaders, scripts and neon signage were made for this project. The missing-person posters, their faces and the barrier stripes are drawn by [`make_posters.py`](tools/make_posters.py); the people on them are invented.
 
 Typeface: [Barlow Condensed](https://github.com/jpt/barlow) by The Barlow Project Authors, SIL Open Font License 1.1 (`fonts/OFL.txt`).
 
@@ -50,4 +56,4 @@ Built with [Godot Engine](https://godotengine.org) (MIT).
 
 ## Voice
 
-The caller is the macOS text-to-speech voice "Daniel", rendered by [`make_voice.py`](tools/make_voice.py) and processed into a phone line.
+Both callers are voices designed for this project with [ElevenLabs](https://elevenlabs.io) Voice Design and spoken by its v3 text-to-speech model. The recorded takes are kept in `tools/voice/`, and [`make_voice.py`](tools/make_voice.py) puts them through a simulated phone line.

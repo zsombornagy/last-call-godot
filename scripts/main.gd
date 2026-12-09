@@ -6,6 +6,9 @@ extends Node3D
 ##   --trailer                 run the scripted trailer, then quit (use with --write-movie)
 ##   --selftest=DIR            walk to the phone, take the call, save stills, quit
 ##   --quality=0..3            start at a quality level
+##   --night=N                 start on night N (2 and on: the second caller)
+##   --docs=DIR                render the before/after pairs for the README, and quit
+##   --gif                     the README's clip: lights out, then the lightning (use with --write-movie)
 
 enum State { TITLE, PLAY, CALL, CHASE, MAZE, LAST_CALL, ENDING, PHOTO, SCRIPTED }
 
@@ -27,6 +30,7 @@ const SHOTS := {
 	"backdoor": [Vector3(0.5, 1.6, 4.5), Vector3(-1.5, 1.2, 9.0), 55.0],
 	"passage": [Vector3(-1.5, 1.6, 10.0), Vector3(-1.5, 1.4, 13.5), 70.0],
 	"maze": [Vector3(400 + 6 * 7.5, 1.6, -30 + 6 * 1.2), Vector3(400 + 6 * 7.5, 1.6, -30 + 6 * 8), 62.0],
+	"edge": [Vector3(400 + 6 * 7.5 - 1.5, 1.6, -30 + 6 * 1.6), Vector3(400 + 6 * 7.5, 2.4, -30.5), 70.0],
 	"maze_up": [Vector3(400 + 6 * 7.5, 1.6, -30 + 6 * 1.2), Vector3(400 + 6 * 3, 14, -30 + 6 * 6), 70.0],
 	"sign_up": [Vector3(0.0, 1.6, -12.0), Vector3(0.3, 8.0, -18.0), 68.0],
 }
@@ -38,25 +42,35 @@ const CINE := [
 	[9.0, Vector3(-0.5, 0.7, -22.5), Vector3(0.4, 1.3, -25.5), Vector3(0.3, 2.4, -44), Vector3(0.5, 2.8, -44), 46.0],
 ]
 ## Subtitles for the caller's lines; the audio is audio/call_<key>.wav (tools/make_voice.py).
+## The caller's lines, keyed as audio/call_<key>.wav. She sounds like someone in trouble,
+## and she is: whoever holds the phone is followed by something that moves only in the dark,
+## and the only way to be rid of it is to get someone else to answer. She does not ask for
+## help. She tells you the other phone is the way out. Keep in step with tools/make_voice.py.
 const LINES := {
-	"picked_up": "You picked up.",
-	"dont_talk": "Good. Don't hang up, and don't talk.",
-	"power": "They're about to cut the power.",
-	"look": "Now look at the street.",
-	"run": "Run.",
-	"shutter": "The shutter behind you. Go.",
-	"still_running": "You're still running. Good.",
-	"every_street": "Every street here comes back to a phone. I know. I tried them all.",
-	"posters": "The posters on the walls. The newest ones are me. The twenty-eighth of November.",
-	"same": "I picked up. The same as you.",
-	"someone": "Someone has to answer, or it never stops ringing.",
-	"thanks": "So, thank you.",
-	"yours": "It's your phone now.",
+	# In the alley
+	"hello": "Oh, thank God. Someone picked up.",
+	"stay": "Please, don't hang up. Stay on the line with me.",
+	"lights": "The lights are going to go out. It always starts with the lights.",
+	"look": "Look at the street. Don't let it get close.",
+	"run": "Run!",
+	"shutter": "The shutter behind you, it's open. Go!",
+	"way_out": "There's another phone in there. Find it. It's the way out.",
+	# The phone in the maze
+	"found": "You found it.",
+	"sorry": "I'm sorry. I really am. Someone did this to me on the twenty-eighth of November.",
+	"posters": "Look at the posters. That's everyone who answered before you.",
+	"yours": "It's your phone now. Thank you.",
+}
+## From the second night the caller is whoever answered the night before (audio/call_b_*.wav),
+## and for him it was only last night.
+const LINES_NEXT := {
+	"sorry": "I'm sorry. I really am. Someone did this to me last night.",
 }
 
 const START := Transform3D(Basis.IDENTITY, Vector3(0.2, 0.05, 4.5))
 
 var state := State.TITLE
+var night := 1              # each ending hands the phone on; saved, so it carries over
 var player: Player
 var hud: Hud
 var sound: Soundscape
@@ -127,14 +141,18 @@ func _ready() -> void:
 	weather.thunder.connect(_on_thunder)
 
 	for a in OS.get_cmdline_user_args():
-		_tool_run = _tool_run or a.begins_with("--shots=") or a == "--trailer" or a.begins_with("--selftest=") or a == "--bench"
+		_tool_run = _tool_run or a.begins_with("--shots=") or a == "--trailer" or a.begins_with("--selftest=") or a == "--bench" \
+			or a.begins_with("--docs=") or a == "--gif" or a == "--holes"
 	set_quality(2)
 	set_resolution(1 if _tool_run else 0)
+	get_window().size_changed.connect(func(): if _resolution == 0: set_resolution(0))
 	if not _tool_run:
 		_load_settings()
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--quality="):
 			set_quality(int(a.get_slice("=", 1)))
+		if a.begins_with("--night="):
+			_set_night(maxi(int(a.get_slice("=", 1)), 1))
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shots="):
 			_shots(a.trim_prefix("--shots="))
@@ -147,6 +165,15 @@ func _ready() -> void:
 			return
 		if a == "--bench":
 			_bench()
+			return
+		if a.begins_with("--docs="):
+			_docs(a.get_slice("=", 1))
+			return
+		if a == "--gif":
+			_gif()
+			return
+		if a == "--holes":
+			_holes()
 			return
 	if has_meta("deferred_start"):
 		return      # the loading screen warms the shaders up, then calls begin()
@@ -270,6 +297,12 @@ func set_quality(q: int) -> void:
 	env.ssao_enabled = q >= 1
 	env.ambient_light_energy = 0.9 if q >= 2 else 1.3
 	weather.rain.amount = [3000, 6000, 9000, 14000][q]
+	# Shadow filtering is paid per pixel for every shadowed light: at 4K it adds up
+	var soft: RenderingServer.ShadowQuality = [RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW,
+		RenderingServer.SHADOW_QUALITY_SOFT_HIGH, RenderingServer.SHADOW_QUALITY_SOFT_HIGH][q]
+	RenderingServer.positional_soft_shadow_filter_set_quality(soft)
+	RenderingServer.directional_soft_shadow_filter_set_quality(soft)
+	env.glow_enabled = q >= 1
 
 
 func set_rain(v: float) -> void:
@@ -296,6 +329,9 @@ func set_resolution(i: int) -> void:
 	if auto:
 		_dyn.cap = 1.0
 		_dyn.calm = 0.0
+		# Start at about 1080 lines inside, whatever the screen: a 4K window begins at half
+		var h := maxf(float(get_window().size.y), 1.0)
+		_dyn.scale = snappedf(clampf(1080.0 / h, 0.35, 1.0), 0.05)
 	_apply_scale(_dyn.scale if auto else Hud.RESOLUTIONS[_resolution][1])
 
 
@@ -327,7 +363,7 @@ func _dynamic_resolution(dt: float) -> void:
 	if fps < target * 0.9:
 		if _dyn.raised:
 			_dyn.cap = k - 0.05        # that step was too far
-		k = maxf(k - 0.1, 0.5)
+		k = maxf(k - 0.1, 0.35)
 		_dyn.calm = 0.0
 	else:
 		_dyn.calm += 1.0
@@ -356,6 +392,7 @@ func _save_settings() -> void:
 	c.set_value("graphics", "fullscreen", hud.fullscreen.button_pressed)
 	c.set_value("game", "rain", _rain)
 	c.set_value("audio", "volume", hud.volume.value)
+	c.set_value("game", "night", night)
 	c.save(SETTINGS)
 
 
@@ -369,6 +406,16 @@ func _load_settings() -> void:
 	set_volume(clampf(c.get_value("audio", "volume", 1.0), 0.0, 1.0))
 	if c.get_value("graphics", "fullscreen", false):
 		set_fullscreen(true)
+	if not _tool_run:
+		_set_night(maxi(c.get_value("game", "night", 1), 1))
+
+
+## Dresses the streets for night n: from the second night his posters are up and hers are
+## older, and the caller is him.
+func _set_night(n: int) -> void:
+	night = n
+	alley.set_night(n)
+	maze.set_night(n)
 
 
 # --- title and play ---------------------------------------------------------
@@ -476,7 +523,7 @@ func _process(dt: float) -> void:
 		# rain or not, and lingers a couple of seconds
 		if _next_bolt < 0.0 and (_rain > 0.3 or stalked):
 			if stalked:
-				_next_bolt = randf_range(5, 9)
+				_next_bolt = randf_range(4, 7) if night >= 2 else randf_range(5, 9)
 				_stalk_bolt()
 			else:
 				_next_bolt = randf_range(16, 38)
@@ -508,7 +555,7 @@ func _stalk_bolt() -> void:
 	if state == State.CHASE and to.length() < 11.0:      # already as near as it stops
 		_last_lunge()
 		return
-	figure.lunge(me, 13.0 if state == State.CALL else 9.0)
+	figure.lunge(me, (13.0 if state == State.CALL else 9.0) - (2.0 if night >= 2 else 0.0))
 	weather.strike(randf_range(0.6, 0.85), randf_range(1.6, 2.4))
 	sound.one_shot("thunder_near", -5.0, randf_range(0.9, 1.1))
 
@@ -553,8 +600,8 @@ func _set_mains(v: float) -> void:
 
 ## Plays a caller line with its subtitle; returns when it has been said (plus `pad` seconds).
 func _say(key: String, pad := 0.0) -> void:
-	var sec := sound.speak(key)
-	hud.say(LINES[key], sec - 0.3)
+	var sec := sound.speak(("b_" if night >= 2 else "") + key)
+	hud.say(LINES_NEXT.get(key, LINES[key]) if night >= 2 else LINES[key], sec - 0.3)
 	await _wait(maxf(sec + pad, 0.1))
 
 
@@ -567,7 +614,7 @@ func _call() -> void:
 	sound.phone.stop()
 	sound.one_shot("phone_pickup", -2)
 	await _wait(1.1)
-	for k in ["picked_up", "dont_talk", "power"]:
+	for k in ["hello", "stay", "lights"]:
 		await _say(k)
 		await _wait(0.4)
 
@@ -588,7 +635,7 @@ func _call() -> void:
 
 	# Someone is standing in the dark street, unseen until you look that way and the
 	# lightning shows them for a moment
-	figure.show_at(Vector3(0.75, 0, -32.6), alley.payphone_pos)
+	figure.show_at(Vector3(0.75, 0, -29.5 if night >= 2 else -32.6), alley.payphone_pos)
 	await _wait(1.5)
 	var held := 0.0
 	var beat := randf_range(0.8, 2.2)       # staring into the dark, never knowing when
@@ -608,6 +655,7 @@ func _call() -> void:
 	sound.one_shot_at("shutter", Vector3(-1.5, 1.5, 9.0), 6.0)
 	alley.open_shutter()
 	await _say("shutter")
+	await _say("way_out")
 	sound.one_shot("phone_hangup", -2)
 	alley.phone_light.power = 1.0
 	if state == State.CALL:
@@ -699,10 +747,10 @@ func _last_call() -> void:
 	await _wait(1.1)
 	# The maze goes dark lamp by lamp while he talks
 	var lamps := get_tree().get_nodes_in_group("fog_lights").filter(func(l): return l.global_position.x > 200.0 and l.get_parent() is Practical and l.get_parent() != maze.phone_light)
-	var keys := ["still_running", "every_street", "posters", "same", "someone", "thanks", "yours"]
+	var keys := ["found", "sorry", "posters", "yours"]
 	for i in keys.size():
-		await _say(keys[i], 0.5)
-		if i >= 2 and not lamps.is_empty():
+		await _say(keys[i], 1.2 if i == 0 else 0.6)      # a breath after "You found it": the voice changes
+		if i >= 1 and not lamps.is_empty():
 			var l: Light3D = lamps.pop_back()
 			l.get_parent().power = 0.0
 			sound.one_shot_at("power_down", l.global_position, 0.0, randf_range(0.85, 1.0))
@@ -724,8 +772,33 @@ func _ending() -> void:
 	hud.dot.visible = false
 	hud.title.visible = true
 	hud.title.get_child(1).text = "Thank you for playing"
+	night += 1
+	_save_settings()
 	await _wait(7.0)
-	get_tree().reload_current_scene()
+	_new_night()
+
+
+## The night again, from the title. Put back in place rather than reloading the scene,
+## which would rebuild the whole street and leave the window grey for seconds.
+func _new_night() -> void:
+	_set_night(night)
+	_reset_alley()
+	for p in maze.find_children("*", "Practical", true, false):
+		p.power = 1.0
+	sound.dread.stop()
+	sound.phone.stop()
+	sound.phone.unit_size = 5.0
+	player.tether_point = Vector3.INF
+	player.speed_scale = 1.0
+	player.enabled = false
+	player.global_transform = START
+	player.face(Vector3(0, 1.7, -20))
+	_ring_in = 0.0
+	_next_bolt = 14.0
+	hud.prompt.text = ""
+	hud.title.get_child(1).text = "Press any key"
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	_title()
 
 
 # --- photo mode -------------------------------------------------------------
@@ -1046,6 +1119,16 @@ func _selftest_maze(dir: String) -> void:
 	await _wait(3.5)
 	await _snap(dir + "/m4_end.png")
 	print("ending: ", hud.title.visible)
+	# And the night begins again, without a reload
+	var t0 := Time.get_ticks_msec()
+	while state != State.TITLE and Time.get_ticks_msec() - t0 < 15000:
+		await get_tree().process_frame
+	await _wait(2.0)
+	await _snap(dir + "/m5_again.png")
+	print("back at the title: ", state == State.TITLE, ", ringing: ", sound.phone.playing, ", player at start: ", player.global_position.distance_to(START.origin) < 0.5)
+	var his: Texture2D = alley._first[1].material_override.albedo_texture
+	var lines_ok := LINES.keys().all(func(k): return ResourceLoader.exists("res://audio/call_%s.wav" % k) and ResourceLoader.exists("res://audio/call_b_%s.wav" % k))
+	print("night ", night, ": his poster up: ", his.resource_path.contains("alex_moran"), ", both callers' lines present: ", lines_ok)
 
 
 func _trailer() -> void:
@@ -1094,4 +1177,190 @@ func _trailer() -> void:
 	hud.title.visible = true
 	hud.title.get_child(1).visible = false
 	await _wait(3.0)
+	get_tree().quit()
+
+
+## Before/after pairs for the README's "How it works": each feature off, then on, from
+## the same viewpoint. tools/make_docs.py puts them side by side.
+func _docs(dir: String) -> void:
+	state = State.SCRIPTED
+	hud.visible = false
+	cine.make_current()
+	var view := func(k: String) -> void:
+		var v: Array = SHOTS[k]
+		cine.fov = v[2]
+		cine.look_at_from_position(v[0], v[1])
+	var settle := func() -> void:
+		for i in 90:
+			await get_tree().process_frame
+	var pairs := [
+		["scatter", "neon", func(on: bool): $Scatter.visible = on],
+		["wet", "hero", func(on: bool): weather.set_wetness(1.0 if on else 0.0); set_rain(1.0 if on else 0.0)],
+		["ssr", "puddles", func(on: bool): env.ssr_enabled = on],
+		["gi", "yard", func(on: bool): env.sdfgi_enabled = on; env.ssil_enabled = on],
+	]
+	for p in pairs:
+		if p[1] == "puddles":
+			cine.fov = 55
+			cine.look_at_from_position(Vector3(-0.6, 0.35, -8.0), Vector3(1.5, 1.2, -17.5))
+		else:
+			view.call(p[1])
+		for on in [false, true]:
+			p[2].call(on)
+			await settle.call()
+			await _snap("%s/%s_%s.png" % [dir, p[0], "on" if on else "off"])
+	# The rooms behind the windows, from two places: the depth shifts like a real room
+	for i in 2:
+		cine.fov = 28
+		cine.look_at_from_position(Vector3(-1.8, 1.8, -5.5 + i * 7.0), Vector3(3.0, 4.4, -2.0))
+		await settle.call()
+		await _snap("%s/rooms_%d.png" % [dir, i])
+	# The maze from above, with the passages that wrap it
+	var top := Camera3D.new()
+	top.projection = Camera3D.PROJECTION_ORTHOGONAL
+	top.size = 80
+	top.far = 200
+	add_child(top)
+	top.look_at_from_position(maze.global_position + Vector3(27, 90, 27), maze.global_position + Vector3(27, 0, 27), Vector3.FORWARD)
+	top.make_current()
+	set_rain(0.0)
+	weather.set_wetness(0.0)
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-70, 30, 0)
+	sun.light_energy = 1.5
+	sun.shadow_enabled = true
+	add_child(sun)
+	await settle.call()
+	await _snap("%s/maze_top.png" % dir)
+	get_tree().quit()
+
+
+## The README's clip: down the alley as the lights die one by one from the street end,
+## then a long flash of lightning, and someone standing there. Record with --write-movie.
+func _gif() -> void:
+	state = State.SCRIPTED
+	hud.visible = false
+	cine.make_current()
+	cine.fov = 46
+	var from := Vector3(0.4, 1.6, -17.0)
+	var at := Vector3(0.6, 1.9, -40.0)
+	create_tween().tween_method(func(k: float): cine.look_at_from_position(from + Vector3(0, 0, -3.0) * k, at), 0.0, 1.0, 11.0)
+	await _wait(1.2)
+	var mains := get_tree().get_nodes_in_group("mains")
+	mains.sort_custom(func(a, b): return a.global_position.distance_to(alley.payphone_pos) > b.global_position.distance_to(alley.payphone_pos))
+	for i in mains.size():
+		mains[i].power = 0.0
+		_set_mains(1.0 - float(i + 1) / mains.size())
+		await _wait(lerpf(0.6, 0.35, float(i) / mains.size()))
+	await _wait(1.6)
+	figure.show_at(Vector3(0.75, 0, -32.6), from)
+	figure.watch = false
+	weather.strike(1.0, 2.2)
+	figure.glimpse()
+	await _wait(4.0)
+	get_tree().quit()
+
+
+## Walks the whole level on a 0.3 m grid from the start, as a 0.3 m sphere at chest
+## height, and reports every reachable place with no floor under it.
+func _holes() -> void:
+	for i in 10:
+		await get_tree().physics_frame
+	player.process_mode = Node.PROCESS_MODE_DISABLED
+	player.collision_layer = 0
+	alley.open_shutter()
+	for i in 200:
+		await get_tree().physics_frame
+	var space := get_world_3d().direct_space_state
+	var ball := PhysicsShapeQueryParameters3D.new()
+	var sph := SphereShape3D.new()
+	sph.radius = 0.3
+	ball.shape = sph
+	var STEP := 0.3
+	var floor_at := func(x: float, z: float, y: float) -> float:
+		var q := PhysicsRayQueryParameters3D.create(Vector3(x, y + 0.6, z), Vector3(x, y - 3.0, z))
+		var h := space.intersect_ray(q)
+		return h.position.y if h else -INF
+	var passages: Array[Passage] = []
+	for pr in _portals:
+		passages.append_array([pr.from, pr.to])
+	var free := func(p: Vector3) -> bool:
+		# Each passage's midline is a wall here: crossing it is a portal jump in play
+		for ps in passages:
+			var lp: Vector3 = ps.global_transform.affine_inverse() * p
+			if Passage.in_b(lp) and absf(lp.x - Passage.MID_X) < 0.25:
+				return false
+		ball.transform = Transform3D(Basis.IDENTITY, p)
+		return space.intersect_shape(ball, 1).is_empty()
+	var o := START.origin
+	var seen := {}
+	# Every passage too: a portal jump carries you into its twin, which a walk can't follow
+	var seeds: Array[Vector3] = [o]
+	for pr in _portals:      # you arrive in `to` on its C side of the middle
+		seeds.append(pr.to.global_transform * Vector3(Passage.MID_X + 0.6, 0, -Passage.LEG - Passage.W * 0.5))
+	var todo := []
+	for sd in seeds:
+		var k0 := Vector2i(roundi((sd.x - o.x) / STEP), roundi((sd.z - o.z) / STEP))
+		seen[k0] = true
+		todo.append([k0.x, k0.y, floor_at.call(o.x + k0.x * STEP, o.z + k0.y * STEP, sd.y + 0.5)])
+	print("seeds: ", seeds)
+	var holes := []
+	var n := 0
+	while not todo.is_empty() and n < 400000:
+		var c: Array = todo.pop_back()
+		n += 1
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var k: Vector2i = Vector2i(c[0], c[1]) + d
+			if seen.has(k):
+				continue
+			var x: float = o.x + k.x * STEP
+			var z: float = o.z + k.y * STEP
+			if not free.call(Vector3(x, c[2] + 1.0, z)):
+				continue
+			seen[k] = Vector2i(c[0], c[1])
+			var fy: float = floor_at.call(x, z, c[2])
+			if fy == -INF or fy < c[2] - 1.5:
+				holes.append(Vector3(x, c[2], z))
+				continue
+			todo.append([k.x, k.y, fy])
+	var lo := Vector2i(9999, 9999)
+	var hi := -lo
+	for k in seen:
+		lo = Vector2i(mini(lo.x, k.x), mini(lo.y, k.y))
+		hi = Vector2i(maxi(hi.x, k.x), maxi(hi.y, k.y))
+	print("reached x %.1f..%.1f  z %.1f..%.1f" % [o.x + lo.x * STEP, o.x + hi.x * STEP, o.z + lo.y * STEP, o.z + hi.y * STEP])
+	print("holes: visited %d cells, %d holes" % [n, holes.size()])
+	# Where the walk first got out: the reachable cell nearest to each run of holes
+	var shown := {}
+	for h in holes:
+		var key := Vector2i(int(h.x / 6.0), int(h.z / 6.0))
+		if shown.has(key):
+			continue
+		shown[key] = true
+	print("hole areas (6 m cells): ", shown.keys().slice(0, 40))
+	print("maze at ", maze.global_position, " size ", maze.get("N") if maze.get("N") != null else "?")
+	if not holes.is_empty():
+		var h: Vector3 = holes[0]
+		var k := Vector2i(roundi((h.x - o.x) / STEP), roundi((h.z - o.z) / STEP))
+		var path := []
+		var guard := 0
+		while seen.get(k) is Vector2i and guard < 5000:
+			path.append(Vector2(o.x + k.x * STEP, o.z + k.y * STEP).snappedf(0.1))
+			k = seen[k]
+			guard += 1
+		path.reverse()
+		# The step where it left the maze's footprint
+		var mz: Vector3 = maze.global_position
+		var ext: Vector2 = Vector2(maze.size) * Maze.S
+		for i in path.size():
+			var q: Vector2 = path[i]
+			var in_passage := false
+			for ps in passages:
+				var lp: Vector3 = ps.global_transform.affine_inverse() * Vector3(q.x, 0, q.y)
+				in_passage = in_passage or (lp.x > -1.3 and lp.x < Passage.OFFSET + 1.3 and lp.z < 0.3 and lp.z > Passage.OUT.z - 0.3)
+			if not in_passage and (q.x < mz.x or q.y < mz.z or q.x > mz.x + ext.x or q.y > mz.z + ext.y):
+				print("left the maze at ", q, " from ", path.slice(maxi(i - 8, 0), i))
+				break
+	for pr in _portals:
+		print("portal from ", pr.from.global_position.snappedf(0.1), " rot ", pr.from.global_rotation_degrees.y, "  to ", pr.to.global_position.snappedf(0.1), " rot ", pr.to.global_rotation_degrees.y, " close_a/c ", [pr.to.close_a, pr.to.close_c])
 	get_tree().quit()
