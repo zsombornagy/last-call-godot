@@ -421,7 +421,7 @@ func _back_door() -> void:
 	o.position = Vector3(0, -0.1, 0.35)
 	o.omni_range = 6.0
 	o.light_color = Color(1.0, 0.82, 0.6)
-	o.light_energy = 1.5
+	o.light_energy = 0.7
 	o.shadow_enabled = true
 	b.add_light(o)
 	if Engine.is_editor_hint():
@@ -548,8 +548,8 @@ func _lights() -> void:
 	flash_backlight.name = "FlashBacklight"
 	flash_backlight.position = Vector3(0.8, 9.0, -50.0)
 	add_child(flash_backlight)
-	flash_backlight.look_at_from_position(flash_backlight.position, Vector3(0.75, 0.0, -30.0))
-	flash_backlight.spot_angle = 30
+	flash_backlight.look_at_from_position(flash_backlight.position, Vector3(0.75, 0.0, -37.0))      # the road behind it, not where it stands
+	flash_backlight.spot_angle = 24
 	flash_backlight.spot_range = 34
 	flash_backlight.spot_attenuation = 0.5
 	flash_backlight.light_color = Color(0.7, 0.8, 1.0)

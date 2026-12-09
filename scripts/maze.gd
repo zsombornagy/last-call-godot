@@ -286,8 +286,9 @@ func _seal_edges() -> void:
 				var side := (S * 0.5 - gap)
 				for sgn in [-1.0, 1.0]:
 					_edge_slab(mid + along * sgn * (gap + side * 0.5) + out * 0.3 + Vector3(0, tall * 0.5, 0), along * side + out.abs() * 0.6 + Vector3(0, tall, 0), mat)
-				var lintel := tall - Passage.H
-				_edge_slab(mid + out * 0.3 + Vector3(0, Passage.H + lintel * 0.5, 0), along * gap * 2.0 + out.abs() * 0.6 + Vector3(0, lintel, 0), mat)
+				# From the top of the passage's roof slab, not its underside, which it would flicker against
+				var lintel := tall - Passage.H - 0.3
+				_edge_slab(mid + out * 0.3 + Vector3(0, Passage.H + 0.3 + lintel * 0.5, 0), along * gap * 2.0 + out.abs() * 0.6 + Vector3(0, lintel, 0), mat)
 
 
 func _edge_slab(centre: Vector3, size3: Vector3, mat: Material) -> void:

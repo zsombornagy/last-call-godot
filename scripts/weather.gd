@@ -131,7 +131,7 @@ func strike(strength := 1.0, hold := 0.0) -> void:
 func _set_flash(v: float) -> void:
 	_flash = v
 	RenderingServer.global_shader_parameter_set("lightning", v)
-	_flash_light.light_energy = v * 2.2
+	_flash_light.light_energy = v * 1.5
 	_flash_light.visible = v > 0.001
 	for i in backlights.size():
 		backlights[i].light_energy = v * _back_energy[i]

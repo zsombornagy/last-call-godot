@@ -56,7 +56,8 @@ func _ready() -> void:
 		_wall(w[0], w[1], w[2])
 	var lo := Vector3(-h - 0.3, 0, OUT.z - 0.3)
 	var hi := Vector3(OFFSET + h + 0.3, 0, 0.0)
-	_slab(Vector3((lo.x + hi.x) * 0.5, -0.1, (lo.z + hi.z) * 0.5), Vector3(hi.x - lo.x, 0.2, hi.z - lo.z), _floor_mat)
+	# 5 mm proud of the street, which runs on underneath: level with it, the two flicker
+	_slab(Vector3((lo.x + hi.x) * 0.5, -0.095, (lo.z + hi.z) * 0.5), Vector3(hi.x - lo.x, 0.2, hi.z - lo.z), _floor_mat)
 	_slab(Vector3((lo.x + hi.x) * 0.5, H + 0.15, (lo.z + hi.z) * 0.5), Vector3(hi.x - lo.x, 0.3, hi.z - lo.z), _ceil_mat)
 	# A pipe along the ceiling of B, and a caged bulb over the middle
 	var pipe := MeshInstance3D.new()

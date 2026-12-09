@@ -47,19 +47,19 @@ LINES = {
     "stay": "[whispering] Please, don't hang up. Stay on the line with me.",
     "lights": "[nervous] The lights are going to go out. It always starts with the lights.",
     "look": "[quietly] Look at the street. Don't let it get close.",
-    "run": "[shouting] Run!",
+    "run": "[urgent, low voice] Run.",
     "shutter": "[urgently] The shutter behind you, it's open. Go!",
     "way_out": "[breathless] There's another phone in there. Find it. It's the way out.",
-    # The phone in the maze: calm now, and sorry
-    "found": "[softly] You found it.",
-    "sorry": "[calm, sad] I'm sorry. I really am. Someone did this to me on the twenty-eighth of November.",
-    "posters": "[calm] Look at the posters. That's everyone who answered before you.",
-    "yours": "[relieved] It's your phone now. [sighs] Thank you.",
+    # The phone in the maze: ashamed, and getting out at your expense
+    "found": "[out of breath, quietly] You found it. Okay. Just... listen to me.",
+    "sorry": "[ashamed] I'm sorry. Someone did this to me on the twenty-eighth of November, and I've been in here ever since.",
+    "posters": "[quietly] Look at the posters. Every one of them answered this phone. Someone always has to stay.",
+    "yours": "[desperate, voice breaking] I can't stay here any longer. I have to get out. [long pause] [quietly] It's you now.",
 }
 # The second caller, from night 2: whoever answered the night before. Same lines, but for
 # him it was only last night. Files are call_b_<key>.wav.
 LINES_NEXT = {
-    "sorry": "[calm, sad] I'm sorry. I really am. Someone did this to me last night.",
+    "sorry": "[ashamed] I'm sorry. Someone did this to me last night, and I can't do another one.",
 }
 
 

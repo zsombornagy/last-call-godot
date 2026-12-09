@@ -52,19 +52,19 @@ const LINES := {
 	"stay": "Please, don't hang up. Stay on the line with me.",
 	"lights": "The lights are going to go out. It always starts with the lights.",
 	"look": "Look at the street. Don't let it get close.",
-	"run": "Run!",
+	"run": "Run.",
 	"shutter": "The shutter behind you, it's open. Go!",
 	"way_out": "There's another phone in there. Find it. It's the way out.",
 	# The phone in the maze
-	"found": "You found it.",
-	"sorry": "I'm sorry. I really am. Someone did this to me on the twenty-eighth of November.",
-	"posters": "Look at the posters. That's everyone who answered before you.",
-	"yours": "It's your phone now. Thank you.",
+	"found": "You found it. Okay. Just... listen to me.",
+	"sorry": "I'm sorry. Someone did this to me on the twenty-eighth of November, and I've been in here ever since.",
+	"posters": "Look at the posters. Every one of them answered this phone. Someone always has to stay.",
+	"yours": "I can't stay here any longer. I have to get out. It's you now.",
 }
 ## From the second night the caller is whoever answered the night before (audio/call_b_*.wav),
 ## and for him it was only last night.
 const LINES_NEXT := {
-	"sorry": "I'm sorry. I really am. Someone did this to me last night.",
+	"sorry": "I'm sorry. Someone did this to me last night, and I can't do another one.",
 }
 
 const START := Transform3D(Basis.IDENTITY, Vector3(0.2, 0.05, 4.5))
@@ -127,7 +127,7 @@ func _ready() -> void:
 	figure = alley.build_figure()
 	figure.vanished.connect(_on_figure_vanished)
 	figure.weather = weather
-	weather.add_backlight(alley.flash_backlight, 22.0)
+	weather.add_backlight(alley.flash_backlight, 14.0)
 	_ring_at = alley.payphone_pos + Vector3(0.15, 0, 0)
 	maze = Maze.new()
 	maze.name = "Maze"
@@ -547,7 +547,7 @@ func _on_thunder(delay: float) -> void:
 
 
 ## A bolt while it is out there. In the dark before it, it has come most of the way
-## towards you; on the phone it keeps its distance, in the chase it does not.
+## towards you; on the phone it creeps in but keeps its distance, in the chase it does not.
 func _stalk_bolt() -> void:
 	var me := player.global_position
 	var to := figure.global_position - me
@@ -555,7 +555,12 @@ func _stalk_bolt() -> void:
 	if state == State.CHASE and to.length() < 11.0:      # already as near as it stops
 		_last_lunge()
 		return
-	figure.lunge(me, (13.0 if state == State.CALL else 9.0) - (2.0 if night >= 2 else 0.0))
+	# On the phone it creeps in a step at a time but stops short of where it would vanish
+	# (you can't leave the phone); once you run it comes most of the way each time
+	if state == State.CALL:
+		figure.lunge(me, 7.5, 0.8)
+	else:
+		figure.lunge(me, 9.0 - (2.0 if night >= 2 else 0.0))
 	weather.strike(randf_range(0.6, 0.85), randf_range(1.6, 2.4))
 	sound.one_shot("thunder_near", -5.0, randf_range(0.9, 1.1))
 
@@ -629,13 +634,14 @@ func _call() -> void:
 	sound.neon.stop()
 	create_tween().tween_property(sound.city, "volume_db", -50.0, 1.0)
 	await _wait(1.4)
-	alley.phone_light.power = 0.35
+	alley.phone_light.power = 0.18
 	sound.dread.play()
 	await _say("look", -0.4)
 
 	# Someone is standing in the dark street, unseen until you look that way and the
 	# lightning shows them for a moment
-	figure.show_at(Vector3(0.75, 0, -29.5 if night >= 2 else -32.6), alley.payphone_pos)
+	figure.show_at(Vector3(0.75, 0, -32.6), alley.payphone_pos)
+	figure.torch_proof = true
 	await _wait(1.5)
 	var held := 0.0
 	var beat := randf_range(0.8, 2.2)       # staring into the dark, never knowing when
@@ -650,6 +656,7 @@ func _call() -> void:
 	await _wait(0.55)
 	await _say("run", -0.6)
 	# The cord goes slack; behind you, the shutter goes up
+	figure.torch_proof = false
 	player.speed_scale = 1.0
 	player.tether_point = Vector3.INF
 	sound.one_shot_at("shutter", Vector3(-1.5, 1.5, 9.0), 6.0)
@@ -657,7 +664,6 @@ func _call() -> void:
 	await _say("shutter")
 	await _say("way_out")
 	sound.one_shot("phone_hangup", -2)
-	alley.phone_light.power = 1.0
 	if state == State.CALL:
 		state = State.CHASE
 		_next_bolt = randf_range(3, 6)
@@ -697,6 +703,8 @@ func _caught() -> void:
 
 ## Back to how the night began: power on, shutter down, figure gone, phone on the wall.
 func _reset_alley() -> void:
+	figure.torch_proof = false
+	alley.phone_light.power = 1.0
 	figure.watch = false
 	figure.vanish()
 	figure.watch = true
@@ -1005,8 +1013,16 @@ func _selftest(dir: String) -> void:
 		player.face(Vector3(0.3, 1.5, -40))
 	await get_tree().process_frame
 	await _snap(dir + "/t5_figure.png")
+	# Each flash while you're still on the phone shows it a little nearer
+	var on_call := []
+	var shown := true
 	while state == State.CALL:
 		await get_tree().process_frame
+		player.face(figure.global_position + Vector3(0, 1.5, 0))
+		if figure.visible and not shown:
+			on_call.append(snappedf(figure.global_position.distance_to(player.global_position), 0.1))
+		shown = figure.visible
+	print("on the phone it was seen at: ", on_call, " m (and it's still there: ", figure.present, ")")
 	await _wait(1.0)
 	await _snap(dir + "/t6_after.png")
 	print("chased: ", state == State.CHASE, ", shutter open: ", alley._shutter_body.get_child(0).disabled)

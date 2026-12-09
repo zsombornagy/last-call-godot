@@ -12,6 +12,7 @@ signal vanished
 
 @export var keep_away := 6.0
 var watch := true          # off while a scripted shot needs it to stay
+var torch_proof := false   # on the phone your torch can't chase it off: it has to be seen
 var walk_to := Vector3.INF # set to stalk towards a point
 var walk_speed := 0.9
 var present := false       # in the world, stalking; drawn only in a flash you saw it in
@@ -99,7 +100,7 @@ func _check() -> void:
 	# Torch on it: the light reaches it inside the cone
 	for p in get_tree().get_nodes_in_group("player"):
 		var torch: SpotLight3D = p.flashlight
-		if torch.visible:
+		if torch.visible and not torch_proof:
 			var l := global_position + Vector3(0, 1.2, 0) - torch.global_position
 			if l.length() < torch.spot_range and l.normalized().dot(-torch.global_basis.z) > cos(deg_to_rad(torch.spot_angle * 0.8)):
 				vanish()
