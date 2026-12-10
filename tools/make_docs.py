@@ -44,7 +44,7 @@ def pairs(src):
 
 def gif(src):
     W, H = 560, 315
-    frames = [Image.open(f).convert("RGB").resize((W, H), Image.LANCZOS) for f in sorted(glob.glob(str(src / "f*.png")))[::2]]
+    frames = [Image.open(f).convert("RGB").resize((W, H), Image.LANCZOS) for f in sorted(glob.glob(str(src / "f[0-9]*.png")))[::2]]
     # One palette from a strip of frames across the whole clip, dark and lit alike
     strip = Image.new("RGB", (W, H * 8))
     for i in range(8):
@@ -59,5 +59,5 @@ if __name__ == "__main__":
     src = pathlib.Path(sys.argv[1])
     if (src / "scatter_on.png").exists():
         pairs(src)
-    if glob.glob(str(src / "f*.png")):
+    if glob.glob(str(src / "f[0-9]*.png")):
         gif(src)

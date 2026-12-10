@@ -92,7 +92,6 @@ These are built into Godot, set up in [`environment.tres`](scenes/environment.tr
 
 ```sh
 godot --path . -- --shots=/some/dir                                  # render the stills
-godot --path . --write-movie t.avi --fixed-fps 60 -- --trailer       # render the trailer
 godot --path . -- --selftest=/some/dir                               # play through the whole demo, saving screenshots
 godot --path . -- --bench [--off=ssr,shadows,...]                    # frame time from each still, vsync off
 godot --path . -- --docs=/some/dir                                   # the README's before/after pictures (then tools/make_docs.py)

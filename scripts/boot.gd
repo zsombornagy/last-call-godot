@@ -8,7 +8,7 @@ extends Control
 ##    it will need before you can move, rather than in stutters while you play. On a first
 ##    launch that is the slow part; afterwards the driver's cache makes it quick.
 ##
-## Command-line modes (stills, trailer, tests, bench) skip all this and start directly.
+## Command-line modes (stills, tests, bench) skip all this and start directly.
 
 const MAIN := "res://scenes/main.tscn"
 const SLIDES := "res://art/loading"

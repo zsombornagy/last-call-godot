@@ -3,7 +3,6 @@ extends Node3D
 ##
 ## Command line (after `--`):
 ##   --shots=DIR[:name,name]   render named stills and quit
-##   --trailer                 run the scripted trailer, then quit (use with --write-movie)
 ##   --selftest=DIR            walk to the phone, take the call, save stills, quit
 ##   --quality=0..3            start at a quality level
 ##   --night=N                 start on night N (2 and on: the second caller)
@@ -151,7 +150,7 @@ func _ready() -> void:
 	weather.thunder.connect(_on_thunder)
 
 	for a in OS.get_cmdline_user_args():
-		_tool_run = _tool_run or a.begins_with("--shots=") or a == "--trailer" or a.begins_with("--selftest=") or a == "--bench" \
+		_tool_run = _tool_run or a.begins_with("--shots=") or a.begins_with("--selftest=") or a == "--bench" \
 			or a.begins_with("--docs=") or a == "--gif" or a == "--holes" or a.begins_with("--look=")
 	set_quality(2)
 	set_resolution(1 if _tool_run else 0)
@@ -166,9 +165,6 @@ func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--shots="):
 			_shots(a.trim_prefix("--shots="))
-			return
-		if a == "--trailer":
-			_trailer()
 			return
 		if a.begins_with("--selftest="):
 			_selftest(a.get_slice("=", 1))
@@ -1187,55 +1183,6 @@ func _selftest_maze(dir: String) -> void:
 	var his: Texture2D = alley._first[1].material_override.albedo_texture
 	var lines_ok := LINES.keys().all(func(k): return ResourceLoader.exists("res://audio/call_%s.wav" % k) and ResourceLoader.exists("res://audio/call_b_%s.wav" % k))
 	print("night ", night, ": his poster up: ", his.resource_path.contains("alex_moran"), ", both callers' lines present: ", lines_ok)
-
-
-func _trailer() -> void:
-	state = State.SCRIPTED
-	hud.title.visible = false
-	cine.make_current()
-	sound.phone.play()
-	for i in 4:
-		var s: Array = CINE[i].duplicate()
-		s[0] = [6.0, 4.5, 5.0, 0.0][i]
-		if s[0] > 0.0:
-			await _cine_shot(s)
-	# Over-the-shoulder on the phone, then the turn to the street
-	cine.fov = 42
-	var from := Vector3(-0.9, 1.55, -20.2)
-	cine.look_at_from_position(from, Vector3(-2.85, 1.42, -21.3))
-	hud.fade_to(0.0, 0.8)
-	_call()
-	await _wait(7.8)      # turn just before the first light goes
-	var a := cine.global_basis.get_rotation_quaternion()
-	var b := Basis.looking_at(Vector3(0.75, 1.5, -32.6) - from).get_rotation_quaternion()
-	var tw := create_tween()
-	tw.tween_method(func(k: float): cine.global_basis = Basis(a.slerp(b, k)), 0.0, 1.0, 2.2).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	while not figure.present:
-		await get_tree().process_frame
-	create_tween().tween_property(cine, "fov", 24.0, 5.5).set_trans(Tween.TRANS_SINE)
-	await _wait(4.7)
-	# "Run." Cut to the shutter behind, rolling up on the lit passage
-	cine.fov = 44
-	cine.look_at_from_position(Vector3(1.4, 1.25, 0.5), Vector3(-1.5, 1.4, 9.0))
-	var push := create_tween()
-	push.tween_method(func(k: float): cine.look_at_from_position(Vector3(1.4, 1.25, 0.5).lerp(Vector3(0.6, 1.3, 3.0), k), Vector3(-1.5, 1.4, 9.0)), 0.0, 1.0, 3.6)
-	await _wait(3.6)
-	# And where it leads
-	hud.fade.color.a = 1.0
-	_reset_alley()
-	var route := maze.path_to_phone
-	var eye := Vector3(0, 1.6, 0)
-	cine.fov = 58
-	hud.fade_to(0.0, 0.6)
-	var walk := create_tween()
-	walk.tween_method(func(k: float): cine.look_at_from_position(route[0].lerp(route[1], k) + eye, route[2] + eye + Vector3(0, 0.3, 0)), 0.0, 1.0, 5.0).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-	await _wait(4.4)
-	await hud.fade_to(1.0, 0.6)
-	await _wait(0.6)
-	hud.title.visible = true
-	hud.title.get_child(1).visible = false
-	await _wait(3.0)
-	get_tree().quit()
 
 
 ## Before/after pairs for the README's "How it works": each feature off, then on, from
