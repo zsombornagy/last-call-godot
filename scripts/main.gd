@@ -58,19 +58,29 @@ const LINES := {
 	# The phone in the maze
 	"found": "You found it. Okay. Just... listen to me.",
 	"sorry": "I'm sorry. Someone did this to me on the twenty-eighth of November, and I've been in here ever since.",
-	"posters": "Look at the posters. Every one of them answered this phone. Someone always has to stay.",
+	"posters": "Did you see the posters on the walls? Every one of them answered this phone. Someone always has to stay.",
 	"yours": "I can't stay here any longer. I have to get out. It's you now.",
 }
-## From the second night the caller is whoever answered the night before (audio/call_b_*.wav),
-## and for him it was only last night.
+## From the second night the caller is whoever answered the night before (audio/call_b_*.wav):
+## Alex Moran, who was where you are only last night. Same beats, his own words.
 const LINES_NEXT := {
-	"sorry": "I'm sorry. Someone did this to me last night, and I can't do another one.",
+	"hello": "Hello? Oh God, you picked up. Okay. Okay.",
+	"stay": "Don't hang up. Please. I need you on the line.",
+	"lights": "Any second now the lights go out. That's how it starts.",
+	"look": "Look down the street. Do you see it?",
+	"run": "Go. Now.",
+	"shutter": "Behind you, the shutter. Get through it.",
+	"way_out": "There's a phone ringing in there. Get to it. It's the only way out.",
+	"found": "You got there. Good. Just listen.",
+	"sorry": "I'm sorry. Last night I was standing where you are. I can't do another night.",
+	"posters": "My face is on the wall by the phone already. Yours will be up next to it tomorrow.",
+	"yours": "Someone has to stay, and it's not going to be me. It's you now.",
 }
 
 const START := Transform3D(Basis.IDENTITY, Vector3(0.2, 0.05, 4.5))
 
 var state := State.TITLE
-var night := 1              # each ending hands the phone on; saved, so it carries over
+var night := 1              # each ending hands the phone on, for as long as the game is open
 var player: Player
 var hud: Hud
 var sound: Soundscape
@@ -142,7 +152,7 @@ func _ready() -> void:
 
 	for a in OS.get_cmdline_user_args():
 		_tool_run = _tool_run or a.begins_with("--shots=") or a == "--trailer" or a.begins_with("--selftest=") or a == "--bench" \
-			or a.begins_with("--docs=") or a == "--gif" or a == "--holes"
+			or a.begins_with("--docs=") or a == "--gif" or a == "--holes" or a.begins_with("--look=")
 	set_quality(2)
 	set_resolution(1 if _tool_run else 0)
 	get_window().size_changed.connect(func(): if _resolution == 0: set_resolution(0))
@@ -174,6 +184,9 @@ func _ready() -> void:
 			return
 		if a == "--holes":
 			_holes()
+			return
+		if a.begins_with("--look="):
+			_look(a.get_slice("=", 1))
 			return
 	if has_meta("deferred_start"):
 		return      # the loading screen warms the shaders up, then calls begin()
@@ -392,7 +405,6 @@ func _save_settings() -> void:
 	c.set_value("graphics", "fullscreen", hud.fullscreen.button_pressed)
 	c.set_value("game", "rain", _rain)
 	c.set_value("audio", "volume", hud.volume.value)
-	c.set_value("game", "night", night)
 	c.save(SETTINGS)
 
 
@@ -406,8 +418,6 @@ func _load_settings() -> void:
 	set_volume(clampf(c.get_value("audio", "volume", 1.0), 0.0, 1.0))
 	if c.get_value("graphics", "fullscreen", false):
 		set_fullscreen(true)
-	if not _tool_run:
-		_set_night(maxi(c.get_value("game", "night", 1), 1))
 
 
 ## Dresses the streets for night n: from the second night his posters are up and hers are
@@ -456,7 +466,6 @@ func _start_play() -> void:
 	player.enabled = true
 	hud.dot.visible = true
 	hud.fade_to(0.0, 1.6)
-	hud.say("Someone should get that.", 3.0)
 
 
 func _input(e: InputEvent) -> void:
@@ -697,7 +706,6 @@ func _caught() -> void:
 	state = State.PLAY
 	hud.fade_to(0.0, 2.0)
 	await _wait(1.5)
-	hud.say("It's ringing again.", 2.5)
 	sound.phone.play()
 
 
@@ -1379,4 +1387,58 @@ func _holes() -> void:
 				break
 	for pr in _portals:
 		print("portal from ", pr.from.global_position.snappedf(0.1), " rot ", pr.from.global_rotation_degrees.y, "  to ", pr.to.global_position.snappedf(0.1), " rot ", pr.to.global_rotation_degrees.y, " close_a/c ", [pr.to.close_a, pr.to.close_c])
+	get_tree().quit()
+
+
+## Debug: --look=DIR;name,x,y,z,tx,ty,tz[,lit];... renders each view (lit: with a flat work
+## light, to see into the dark) and, for each, the frame-to-frame change over 12 frames.
+func _look(arg: String) -> void:
+	var parts := arg.split(";")
+	var dir := parts[0]
+	state = State.SCRIPTED
+	hud.visible = false
+	cine.make_current()
+	var work := DirectionalLight3D.new()
+	work.rotation_degrees = Vector3(-60, 30, 0)
+	work.light_energy = 0.0
+	add_child(work)
+	for p in parts.slice(1):
+		var v := p.split(",")
+		cine.fov = 70
+		cine.look_at_from_position(Vector3(float(v[1]), float(v[2]), float(v[3])), Vector3(float(v[4]), float(v[5]), float(v[6])))
+		work.light_energy = 1.2 if v.size() > 7 else 0.0
+		# "fig…": the figure stands at the target, held in a lightning flash
+		var fig := v[0].begins_with("fig")
+		if fig:
+			figure.watch = false
+			figure.show_at(Vector3(float(v[4]), 0, float(v[6])), Vector3(float(v[1]), 0, float(v[3])))
+			figure.present = false
+			figure.visible = true
+			cine.look_at_from_position(Vector3(float(v[1]), float(v[2]), float(v[3])), Vector3(float(v[4]), 1.4, float(v[6])))
+		weather._set_flash(0.85 if fig else 0.0)
+		figure.visible = fig
+		if fig:      # as in play: it only shows once the power is out
+			for m in get_tree().get_nodes_in_group("mains"):
+				m.power = 0.0
+			_set_mains(0.0)
+			alley.phone_light.power = 0.18
+		figure.get_node("Haze").visible = not v[0].contains("nohaze")
+		env.glow_enabled = not v[0].contains("noglow")
+		$Post.visible = not v[0].contains("nopost") if has_node("Post") else true
+		for i in 60:
+			await get_tree().process_frame
+		var prev: Image = null
+		var diff := Image.create(get_viewport().size.x, get_viewport().size.y, false, Image.FORMAT_L8)
+		for f in 12:
+			await RenderingServer.frame_post_draw
+			var im := get_viewport().get_texture().get_image()
+			if prev:
+				for y in range(0, im.get_height(), 2):
+					for x in range(0, im.get_width(), 2):
+						var d := absf(im.get_pixel(x, y).get_luminance() - prev.get_pixel(x, y).get_luminance())
+						if d > diff.get_pixel(x, y).r:
+							diff.set_pixel(x, y, Color(d * 4.0, d * 4.0, d * 4.0))
+			prev = im
+		prev.save_png("%s/%s.png" % [dir, v[0]])
+		diff.save_png("%s/%s_flicker.png" % [dir, v[0]])
 	get_tree().quit()

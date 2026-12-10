@@ -59,12 +59,18 @@ func _ready() -> void:
 	# 5 mm proud of the street, which runs on underneath: level with it, the two flicker
 	_slab(Vector3((lo.x + hi.x) * 0.5, -0.095, (lo.z + hi.z) * 0.5), Vector3(hi.x - lo.x, 0.2, hi.z - lo.z), _floor_mat)
 	_slab(Vector3((lo.x + hi.x) * 0.5, H + 0.15, (lo.z + hi.z) * 0.5), Vector3(hi.x - lo.x, 0.3, hi.z - lo.z), _ceil_mat)
+	# Concrete beams across legs A and C (B has the pipe). Each runs into both walls and up
+	# into the ceiling slab, so no face lies flush with another
+	for z in [-0.8, -2.1]:
+		_slab(Vector3(0, H - 0.05, z), Vector3(W + 0.2, 0.2, 0.25), _ceil_mat)
+	for z in [-LEG - W - 1.0, -LEG - W - 2.3]:
+		_slab(Vector3(OFFSET, H - 0.05, z), Vector3(W + 0.2, 0.2, 0.25), _ceil_mat)
 	# A pipe along the ceiling of B, and a caged bulb over the middle
 	var pipe := MeshInstance3D.new()
 	pipe.mesh = CylinderMesh.new()
 	pipe.mesh.top_radius = 0.05
 	pipe.mesh.bottom_radius = 0.05
-	pipe.mesh.height = OFFSET + W
+	pipe.mesh.height = OFFSET + W + 0.2      # into the walls: ends flush with them flicker
 	pipe.rotation_degrees.z = 90
 	pipe.position = Vector3(MID_X, H - 0.12, -LEG - 0.25)
 	var pm := StandardMaterial3D.new()
@@ -118,9 +124,16 @@ func _materials() -> void:
 	_floor_mat.roughness = 0.3
 	_floor_mat.uv1_triplanar = true
 	_floor_mat.uv1_scale = Vector3(0.45, 0.45, 0.45)
+	# Old plaster, grimy from years of damp
 	_ceil_mat = StandardMaterial3D.new()
-	_ceil_mat.albedo_color = Color(0.1, 0.1, 0.1)
-	_ceil_mat.roughness = 0.9
+	_ceil_mat.albedo_texture = tex.call("res://assets/polyhaven/modular_urban_apartments_facade/textures/modular_urban_apartments_facade_plaster_diff_2k.jpg")
+	_ceil_mat.normal_enabled = true
+	_ceil_mat.normal_texture = tex.call("res://assets/polyhaven/modular_urban_apartments_facade/textures/modular_urban_apartments_facade_plaster_nor_gl_2k.jpg")
+	_ceil_mat.albedo_color = Color(0.32, 0.3, 0.28)
+	_ceil_mat.roughness = 0.85
+	_ceil_mat.uv1_triplanar = true
+	_ceil_mat.uv1_world_triplanar = false     # local, so every copy is the same
+	_ceil_mat.uv1_scale = Vector3(0.5, 0.5, 0.5)
 
 
 ## A slab whose inner face lies on the line a-b; `out` (x, z) points away from the passage.

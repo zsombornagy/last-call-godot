@@ -9,6 +9,8 @@ uniform vec3 tint : source_color = vec3(1.0);
 uniform float saturation = 1.0;
 uniform float metallic_mult = 1.0;
 uniform float grime = 0.0;          // world-space dirt and tiling break-up, for architecture
+uniform float rust = 0.0;           // painted steel: rust patches, and rust run down from them
+uniform float paint_vary = 0.0;     // painted steel: each door its own old colour
 uniform float wet_response = 1.0;
 uniform float wet_roughness = 0.3;
 uniform float normal_strength = 1.0;
@@ -43,6 +45,18 @@ void fragment() {
 		float dirt = smoothstep(0.42, 0.75, streak) * 0.5 + splash * 0.55;
 		col *= mix(1.0, 0.55 + macro * 0.75, grime);
 		col = mix(col, col * vec3(0.36, 0.34, 0.31), dirt * grime);
+	}
+	if (paint_vary > 0.0) {
+		// One colour per door: they sit on a 3 m grid, so the cell along the wall picks it
+		float pick = fract(sin(floor(along / 3.0) * 127.1 + floor(w_pos.y / 3.0) * 311.7) * 43758.5);
+		vec3 paint = pick < 0.3 ? vec3(0.5, 0.72, 0.58) : pick < 0.55 ? vec3(0.78, 0.42, 0.36) : pick < 0.8 ? vec3(0.46, 0.56, 0.78) : vec3(0.62);
+		col *= mix(vec3(1.0), paint, paint_vary);
+	}
+	if (rust > 0.0) {
+		float r = fbm(vec2(along, w_pos.y) * 2.3 + 11.0);
+		float spots = smoothstep(0.56, 0.74, r);
+		float runs = smoothstep(0.5, 0.8, fbm(vec2(along * 7.0, w_pos.y * 0.5) + 5.0)) * smoothstep(1.8, 0.1, w_pos.y);
+		col = mix(col, vec3(0.2, 0.1, 0.05) * (0.7 + r * 0.6), clamp((spots + runs * 0.7) * rust, 0.0, 1.0));
 	}
 
 	// Water film

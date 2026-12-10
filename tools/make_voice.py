@@ -53,13 +53,24 @@ LINES = {
     # The phone in the maze: ashamed, and getting out at your expense
     "found": "[out of breath, quietly] You found it. Okay. Just... listen to me.",
     "sorry": "[ashamed] I'm sorry. Someone did this to me on the twenty-eighth of November, and I've been in here ever since.",
-    "posters": "[quietly] Look at the posters. Every one of them answered this phone. Someone always has to stay.",
+    "posters": "[quietly] Did you see the posters on the walls? Every one of them answered this phone. Someone always has to stay.",
     "yours": "[desperate, voice breaking] I can't stay here any longer. I have to get out. [long pause] [quietly] It's you now.",
 }
-# The second caller, from night 2: whoever answered the night before. Same lines, but for
-# him it was only last night. Files are call_b_<key>.wav.
+# The second caller, from night 2: Alex Moran, who answered the night before. The same
+# beats in his own words: rawer, he was where you are only last night. Files are
+# call_b_<key>.wav.
 LINES_NEXT = {
-    "sorry": "[ashamed] I'm sorry. Someone did this to me last night, and I can't do another one.",
+    "hello": "[panicked, breathless] Hello? Oh God, you picked up. Okay. Okay.",
+    "stay": "[urgent, quiet] Don't hang up. Please. I need you on the line.",
+    "lights": "[nervous] Any second now the lights go out. That's how it starts.",
+    "look": "[whispering] Look down the street. Do you see it?",
+    "run": "[urgent, low voice] Go. Now.",
+    "shutter": "[urgently] Behind you, the shutter. Get through it.",
+    "way_out": "[breathless] There's a phone ringing in there. Get to it. It's the only way out.",
+    "found": "[out of breath] You got there. Good. Just listen.",
+    "sorry": "[ashamed] I'm sorry. Last night I was standing where you are. I can't do another night.",
+    "posters": "[quietly] My face is on the wall by the phone already. Yours will be up next to it tomorrow.",
+    "yours": "[desperate, voice breaking] Someone has to stay, and it's not going to be me. [long pause] [quietly] It's you now.",
 }
 
 
@@ -137,17 +148,78 @@ def save(name, y, peak=0.7):
     print(f"call_{name}.wav  {len(y) / SR:.1f}s")
 
 
+def tighten(x, longest=0.35, edge=0.08):
+    """Cuts every pause longer than `longest` seconds down to that: the caller has no
+    time to waste."""
+    hop = int(0.02 * SR)
+    env = np.array([np.sqrt(np.mean(x[i:i + hop] ** 2)) for i in range(0, len(x), hop)])
+    quiet = env < env.max() * 10 ** (-36 / 20)
+    keep = np.ones(len(x), bool)
+    i = 0
+    while i < len(quiet):
+        if quiet[i]:
+            j = i
+            while j < len(quiet) and quiet[j]:
+                j += 1
+            run = (j - i) * hop / SR
+            if run > longest:
+                a = i * hop + int(edge * SR)                    # leave a little either side
+                b = a + int((run - longest) * SR)
+                keep[a:min(b, len(x))] = False
+            i = j
+        else:
+            i += 1
+    return x[keep]
+
+
+def stretch(x, rate):
+    """Faster speech at the same pitch (WSOLA): overlapping 30 ms grains taken from further
+    along each time, each nudged to line up with the last so the joins don't click."""
+    if abs(rate - 1.0) < 1e-3:
+        return x
+    n, hop, tol = int(0.03 * SR), int(0.015 * SR), int(0.006 * SR)
+    win = np.hanning(n)
+    out = np.zeros(int(len(x) / rate) + n)
+    norm = np.zeros_like(out)
+    prev = x[:n]
+    k = 0
+    while True:
+        pos = int(k * hop * rate)
+        if pos + n + tol >= len(x):
+            break
+        best, score = pos, -np.inf
+        target = prev[hop:hop + n] if len(prev) >= hop + n else None
+        if target is not None:
+            for d in range(-tol, tol + 1, 2):
+                p = pos + d
+                if p < 0:
+                    continue
+                c = np.dot(x[p:p + n], target)
+                if c > score:
+                    best, score = p, c
+        grain = x[best:best + n]
+        o = k * hop
+        out[o:o + n] += grain * win
+        norm[o:o + n] += win
+        prev = x[best:best + n + hop]
+        k += 1
+    return out[:k * hop + n] / np.maximum(norm[:k * hop + n], 1e-3)
+
+
+# How much faster each voice is played than ElevenLabs delivered it
+PACE = {"woman": 1.18, "man": 1.0}
+
+
 if __name__ == "__main__":
-    # Each voice is recorded saying both versions of the lines that differ, so the order
-    # above can change without recording again. Takes: tools/voice/<voice>_<key>[_next].mp3
+    # Night 1 is ORDER[0] saying LINES; from night 2, ORDER[1] saying LINES_NEXT.
+    # Takes: tools/voice/<voice>_<key>.mp3, and <voice>_<key>_next.mp3 for the second night.
     for night, who in enumerate(ORDER):
         prefix = "b_" if night else ""
-        for key, text in LINES.items():
+        for key in LINES:
             name = prefix + key
             if len(sys.argv) > 1 and name not in sys.argv[1:]:
                 continue
-            take = f"{who}_{key}"
-            if night and key in LINES_NEXT:
-                text, take = LINES_NEXT[key], take + "_next"
+            text = LINES_NEXT[key] if night else LINES[key]
+            take = f"{who}_{key}" + ("_next" if night else "")
             rng = np.random.default_rng(zlib.crc32(key.encode()))
-            save(name, line(speak(take, VOICES[who], text)))
+            save(name, line(stretch(tighten(speak(take, VOICES[who], text)), PACE[who])))

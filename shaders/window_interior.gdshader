@@ -6,7 +6,7 @@ render_mode diffuse_burley, specular_schlick_ggx, cull_disabled;
 // the back wall, a sofa or a table, a hanging lamp. No people: drawn flat, they read as
 // cut-outs.
 // Everything varies by a per-window hash: wallpaper, pictures, a doorway to a lit hall,
-// curtains or blinds, a TV, lights off.
+// curtains or blinds, a TV, lights off. Net curtains and misted glass soften most of it.
 #include "include/common.gdshaderinc"
 
 uniform float lit_chance = 0.34;
@@ -168,7 +168,8 @@ void fragment() {
 	}
 
 	float lam = lamp_light(pos, rn, lamp_pos);
-	lam = mix(lam, 0.8 + 0.12 * pos.y, is_shop);
+	// Shop: closed for the night, the strip lights off; the drinks fridges light it
+	lam = mix(lam, 0.1 + 0.08 * pos.y, is_shop);
 	vec3 warm = mix(vec3(1.0, 0.62, 0.28), vec3(0.85, 0.95, 0.9), step(0.78, h1));
 	warm = mix(warm, vec3(0.95, 1.0, 0.98), is_shop);
 	warm *= force_tint;
@@ -259,12 +260,26 @@ void fragment() {
 	float slat = smoothstep(0.35, 0.45, fract(q.y * 12.0)) * step(drop, q.y) * blinds;
 	room = mix(room, warm * 0.35 * (0.6 + 0.4 * fract(q.y * 12.0)), slat);
 
+	// --- what the glass does to it ------------------------------------------------
+	// At night you never see a room crisply through a window: most have net curtains, and
+	// on a cold wet night every pane mists over, except where drops have run down it. Both
+	// turn the room into soft light, which also hides how simply it is drawn.
+	vec2 lc = q - vec2(1.5 + (h3 - 0.5) * 1.2, 2.2);
+	vec3 soft = warm * (0.08 + 0.4 * exp(-dot(lc, lc) * 0.7)) + room * 0.12;
+	soft = mix(soft, vec3(0.55, 0.75, 0.85) * (0.12 + 0.25 * smoothstep(1.5, 3.0, q.x)), is_shop);   // the fridges' cold glow
+	float net = step(0.35, hash12(seed + 71.0)) * (1.0 - is_shop) * (1.0 - curtain) * (1.0 - slat);
+	float weave = 0.8 + 0.2 * sin(q.x * 150.0) * sin(q.y * 150.0);
+	room = mix(room, soft * weave, net * 0.85);
+	float runs = smoothstep(0.6, 0.78, vnoise(vec2(q.x * 24.0, q.y * 0.5 + h2 * 7.0)));
+	float mist = mix(0.55, 0.9, is_shop) * (1.0 - runs * mix(1.0, 0.6, is_shop));
+	room = mix(room, soft, mist);
+
 	float lit = max(step(1.0 - lit_chance, hash12(seed + 33.3)), is_shop);
 	float tv = tv_room * (1.0 - lit);
 	// Lights off: only the TV and the hall remain
 	vec3 dark = (col * 0.3 + room * 0.15) * vec3(0.25, 0.5, 1.0) * tv * tv_f + room * 0.04 * hall;
 	vec3 em = room * lit + dark;
-	em *= mix(1.0, 0.5, is_shop);      // closed for the night: the strip lights turned down
+	em *= mix(1.0, 0.8, is_shop);
 
 	// Rain beading and a little dirt on the pane
 	vec2 gp = wall * 38.0;

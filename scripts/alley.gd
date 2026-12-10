@@ -556,7 +556,8 @@ func _lights() -> void:
 	flash_backlight.light_energy = 0.0
 	flash_backlight.light_specular = 0.6
 	flash_backlight.shadow_enabled = true
-	flash_backlight.light_volumetric_fog_energy = 1.5
+	flash_backlight.light_volumetric_fog_energy = 0.5
+	flash_backlight.light_specular = 0.08      # its glint in the wet road sat right in front of the figure
 	flash_backlight.visible = false
 
 
@@ -780,17 +781,16 @@ func _steam() -> void:
 func build_figure() -> Figure:
 	var root := Figure.new()
 	root.name = "Figure"
-	# Soaked black oilcloth: almost no colour, a tight highlight and a rim that catches the
-	# light behind it, so the outline glows wet instead of reading as a cut-out.
-	var cloth := _metal(Color(0.01, 0.01, 0.012), 0.22, 0.0)
-	cloth.cull_mode = BaseMaterial3D.CULL_DISABLED
-	cloth.clearcoat_enabled = true
-	cloth.clearcoat = 0.6
-	cloth.clearcoat_roughness = 0.15
-	cloth.rim_enabled = true
-	cloth.rim = 0.45
-	cloth.rim_tint = 0.6
-	var lathe := func(profile: Array, squash: float, pos: Vector3, flutes := 0) -> void:
+	# Taller and thinner than a person, with arms too long. Its own node, as the Figure
+	# sways its root's scale.
+	var body := Node3D.new()
+	body.name = "Body"
+	body.scale = Vector3(0.94, 1.12, 0.94)
+	root.add_child(body)
+	# Soaked black oilcloth whose outline never holds still (shaders/figure.gdshader)
+	var cloth := ShaderMaterial.new()
+	cloth.shader = preload("res://shaders/figure.gdshader")
+	var lathe := func(profile: Array, squash: float, pos: Vector3, parent: Node3D) -> void:
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var seg := 48
@@ -798,8 +798,6 @@ func build_figure() -> Figure:
 			for k in seg + 1:
 				var a := TAU * k / seg
 				var r: float = profile[i].x
-				if flutes > 0:
-					r *= 1.0 - 0.07 * absf(sin(a * flutes * 0.5)) * float(i) / profile.size()
 				st.add_vertex(Vector3(cos(a) * r, profile[i].y, sin(a) * r * squash))
 		for i in profile.size() - 1:
 			for k in seg:
@@ -811,21 +809,63 @@ func build_figure() -> Figure:
 		m.mesh = st.commit()
 		m.material_override = cloth
 		m.position = pos
-		root.add_child(m, true)
-	# long coat, neck, head, hat brim and crown, legs, umbrella
-	lathe.call([Vector2(0.29, 0.42), Vector2(0.27, 0.7), Vector2(0.215, 1.02), Vector2(0.235, 1.28), Vector2(0.25, 1.4), Vector2(0.2, 1.48), Vector2(0.075, 1.53), Vector2(0.06, 1.6)], 0.62, Vector3.ZERO)
-	lathe.call([Vector2(0.0, 1.56), Vector2(0.06, 1.58), Vector2(0.083, 1.66), Vector2(0.088, 1.73), Vector2(0.07, 1.8), Vector2(0.0, 1.83)], 1.1, Vector3.ZERO)
+		parent.add_child(m, true)
+	# Long coat, legs, and a head hung to one side on its neck
+	lathe.call([Vector2(0.29, 0.42), Vector2(0.27, 0.7), Vector2(0.215, 1.02), Vector2(0.235, 1.28), Vector2(0.25, 1.4), Vector2(0.2, 1.48), Vector2(0.075, 1.53), Vector2(0.06, 1.6)], 0.62, Vector3.ZERO, body)
+	var neck := Node3D.new()
+	neck.position = Vector3(0, 1.56, 0)
+	neck.rotation = Vector3(0.12, 0, 0.38)
+	body.add_child(neck)
+	lathe.call([Vector2(0.0, 0.0), Vector2(0.06, 0.02), Vector2(0.083, 0.1), Vector2(0.088, 0.17), Vector2(0.07, 0.24), Vector2(0.0, 0.27)], 1.1, Vector3.ZERO, neck)
 	for x in [-0.09, 0.09]:
-		lathe.call([Vector2(0.055, 0.0), Vector2(0.05, 0.1), Vector2(0.075, 0.5)], 1.0, Vector3(x, 0, 0))
-		lathe.call([Vector2(0.06, 0.0), Vector2(0.05, 0.07), Vector2(0.0, 0.08)], 2.2, Vector3(x, 0, 0.06))
-	lathe.call([Vector2(0.0, 2.2), Vector2(0.22, 2.17), Vector2(0.42, 2.08), Vector2(0.56, 1.95), Vector2(0.6, 1.87)], 1.0, Vector3(0.12, 0, 0.05), 8)
-	lathe.call([Vector2(0.008, 1.15), Vector2(0.008, 2.28)], 1.0, Vector3(0.12, 0, 0.05))
-	# arms: one raised to the umbrella, one straight down
-	for arm in [[Vector3(0.21, 1.4, 0), Vector3(0.28, 1.12, 0.05), Vector3(0.13, 1.22, 0.16)], [Vector3(-0.22, 1.4, 0), Vector3(-0.27, 1.1, 0), Vector3(-0.27, 0.82, 0.04)]]:
+		lathe.call([Vector2(0.055, 0.0), Vector2(0.05, 0.1), Vector2(0.075, 0.5)], 1.0, Vector3(x, 0, 0), body)
+		lathe.call([Vector2(0.06, 0.0), Vector2(0.05, 0.07), Vector2(0.0, 0.08)], 2.2, Vector3(x, 0, 0.06), body)
+	# Both arms straight down, past where hands should stop
+	for arm in [[Vector3(0.21, 1.4, 0), Vector3(0.26, 1.0, 0.02), Vector3(0.25, 0.45, 0.05), Vector3(0.24, 0.3, 0.07)], [Vector3(-0.22, 1.4, 0), Vector3(-0.27, 1.0, 0), Vector3(-0.27, 0.5, 0.03), Vector3(-0.25, 0.34, 0.06)]]:
 		var m := MeshInstance3D.new()
-		m.mesh = _tube(_dense(PackedVector3Array(arm)), 0.055, 12)
+		m.mesh = _tube(_dense(PackedVector3Array(arm)), 0.05, 12)
 		m.material_override = cloth
-		root.add_child(m, true)
+		body.add_child(m, true)
+	# Shadow coming off its back and shoulders in ribbons (shaders/tendril.gdshader)
+	var smoke := ShaderMaterial.new()
+	smoke.shader = preload("res://shaders/tendril.gdshader")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 666
+	for i in 10:
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var base := Vector3(rng.randf_range(0.0, 0.2) * side, rng.randf_range(1.15, 1.6), -0.08)
+		var dir := Vector3(side * rng.randf_range(0.3, 1.0), rng.randf_range(0.1, 0.9), -rng.randf_range(0.3, 0.9)).normalized()
+		var bend := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.6, 0.6), rng.randf_range(-1, 0.3))
+		var length := rng.randf_range(0.8, 1.7)
+		var across := dir.cross(Vector3.FORWARD).normalized()
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
+		var n := 16
+		for k in n + 1:
+			var t := float(k) / n
+			var p := base + dir * length * t + bend * t * t * length * 0.4
+			var w := 0.08 * (1.0 - t) + 0.006
+			for e in [0.0, 1.0]:
+				st.set_color(Color(float(i) / 10.0, 0, 0))
+				st.set_uv(Vector2(e, t))
+				st.add_vertex(p + across * (e - 0.5) * w * 2.0)
+		var m := MeshInstance3D.new()
+		m.mesh = st.commit()
+		m.material_override = smoke
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		body.add_child(m, true)
+	# The air around it bends (shaders/haze.gdshader)
+	var haze := MeshInstance3D.new()
+	haze.name = "Haze"
+	haze.mesh = QuadMesh.new()
+	haze.mesh.size = Vector2(2.4, 3.2)
+	haze.position = Vector3(0, 1.4, 0)
+	var hm := ShaderMaterial.new()
+	hm.shader = preload("res://shaders/haze.gdshader")
+	hm.render_priority = 1
+	haze.material_override = hm
+	haze.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(haze)
 	root.position = Vector3(0.75, 0, -32.6)
 	root.visible = false
 	add_child(root)

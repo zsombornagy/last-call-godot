@@ -11,7 +11,7 @@ const WINDOW := preload("res://shaders/window_interior.gdshader")
 
 ## Per-material art direction. Keys are matched as substrings, first hit wins.
 const LOOK := {
-	"factory_facade_brick_doors": {"tint": Color(0.42, 0.5, 0.47), "saturation": 0.7, "grime": 0.7, "wet_roughness": 0.3},
+	"factory_facade_brick_doors": {"tint": Color(0.58, 0.58, 0.56), "saturation": 0.9, "grime": 1.0, "rust": 0.85, "paint_vary": 1.0, "wet_roughness": 0.3},
 	"factory_facade_brick": {"tint": Color(0.66, 0.58, 0.55), "saturation": 0.72, "grime": 1.0, "wet_roughness": 0.4},
 	"factory_facade_garage": {"tint": Color(0.5, 0.56, 0.58), "grime": 0.8, "wet_roughness": 0.3},
 	"facade_plaster": {"tint": Color(0.62, 0.66, 0.6), "saturation": 0.35, "grime": 1.0, "wet_roughness": 0.5},
