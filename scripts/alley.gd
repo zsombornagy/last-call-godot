@@ -11,6 +11,7 @@ const FLATS := "modular_urban_apartments_facade"
 const SODIUM := Color(1.0, 0.56, 0.2)
 const TUBE := Color(0.78, 1.0, 0.9)
 const NEON_RED := Color(1.0, 0.07, 0.035)
+const FENCE_LAYER := 1 << 10     # render layer 11: things the lightning backlight leaves dark
 
 var kit := Kit.new()
 var payphone_pos := Vector3(-2.82, 1.0, -21.2)
@@ -557,7 +558,8 @@ func _lights() -> void:
 	flash_backlight.light_specular = 0.6
 	flash_backlight.shadow_enabled = true
 	flash_backlight.light_volumetric_fog_energy = 0.5
-	flash_backlight.light_specular = 0.08      # its glint in the wet road sat right in front of the figure
+	flash_backlight.light_specular = 0.08
+	flash_backlight.light_cull_mask = 0xFFFFF & ~FENCE_LAYER      # its glint in the wet road sat right in front of the figure
 	flash_backlight.visible = false
 
 
@@ -568,13 +570,14 @@ func _street_closed() -> void:
 	root.name = "StreetClosed"
 	root.position = Vector3(0, 0, -39.45)
 	add_child(root)
-	var steel := _metal(Color(0.45, 0.46, 0.47), 0.35, 0.85)
-	var concrete := _metal(Color(0.32, 0.31, 0.29), 0.9, 0.0)
+	var steel := _metal(Color(0.2, 0.2, 0.2), 0.6, 0.6)
+	var concrete := _metal(Color(0.2, 0.19, 0.18), 0.9, 0.0)
 	var mesh := ShaderMaterial.new()
 	mesh.shader = load("res://shaders/chainlink.gdshader")
 	var stripes := StandardMaterial3D.new()
 	stripes.albedo_texture = load("res://art/posters/barrier_stripes.png")
-	stripes.roughness = 0.4
+	stripes.roughness = 0.8
+	stripes.albedo_color = Color(0.45, 0.45, 0.45)
 	stripes.cull_mode = BaseMaterial3D.CULL_DISABLED
 	var panels := 3
 	var pw := 6.4 / panels
@@ -621,6 +624,10 @@ func _street_closed() -> void:
 		board.position = Vector3(0, 0.95, 0.04)
 		board.rotation_degrees.z = _rng.randf_range(-2, 2)
 		panel.add_child(board)
+	# The fence only has to say "no further": keep the lightning's backlight off it, which
+	# lit it up white behind the figure
+	for g: GeometryInstance3D in root.find_children("*", "GeometryInstance3D", true, false):
+		g.layers = FENCE_LAYER
 
 
 ## Blade sign reading 여관 ("inn"), bent from real tube geometry stroke by stroke.

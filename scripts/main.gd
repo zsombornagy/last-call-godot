@@ -289,6 +289,7 @@ func _actions() -> void:
 	var keys := {
 		"forward": [KEY_W, KEY_UP], "back": [KEY_S, KEY_DOWN], "left": [KEY_A, KEY_LEFT], "right": [KEY_D, KEY_RIGHT],
 		"run": [KEY_SHIFT], "use": [KEY_E], "flashlight": [KEY_F], "photo": [KEY_P], "pause": [KEY_ESCAPE], "fps": [KEY_F3],
+		"fullscreen": [KEY_F11],
 	}
 	for name in keys:
 		InputMap.add_action(name)
@@ -332,6 +333,7 @@ func set_volume(v: float) -> void:
 
 func set_fullscreen(on: bool) -> void:
 	hud.fullscreen.set_pressed_no_signal(on)
+	hud.fullscreen.text = "On" if on else "Off"
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if on else DisplayServer.WINDOW_MODE_WINDOWED)
 
 
@@ -469,6 +471,14 @@ func _start_play() -> void:
 
 
 func _input(e: InputEvent) -> void:
+	# F11, Alt+Enter, or the Mac's Ctrl+Cmd+F: works anywhere, even on the title
+	if e is InputEventKey and e.pressed and not e.echo and (e.is_action_pressed("fullscreen") \
+			or (e.physical_keycode == KEY_ENTER and e.alt_pressed) \
+			or (e.physical_keycode == KEY_F and e.ctrl_pressed and e.meta_pressed)):
+		set_fullscreen(DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_FULLSCREEN)
+		_save_settings()
+		get_viewport().set_input_as_handled()
+		return
 	if state == State.TITLE:
 		if (e is InputEventKey or e is InputEventMouseButton) and e.is_pressed():
 			_start_play()
@@ -689,6 +699,15 @@ func _on_figure_vanished() -> void:
 	var near := figure.global_position.distance_to(player.global_position) < figure.keep_away + 1.0
 	if near:
 		_caught()
+		return
+	# Your torch found it. That buys you a few seconds, no more: it is back further down
+	# the street, and the lightning keeps coming
+	await _wait(randf_range(2.5, 4.0))
+	if state != State.CHASE or figure.present:
+		return
+	var z := clampf(player.global_position.z - 15.0, -36.0, -6.0)
+	figure.show_at(Vector3(0.75, 0, z), player.global_position)
+	_next_bolt = randf_range(1.5, 3.0)
 
 
 ## It caught you: black, and the night starts over.
@@ -1398,6 +1417,8 @@ func _look(arg: String) -> void:
 	state = State.SCRIPTED
 	hud.visible = false
 	cine.make_current()
+	for pa: Passage in find_children("*", "Passage", true, false):
+		print("passage ", pa.name, " A ", pa.global_position, " C ", pa.to_global(Passage.OUT), " closed ", pa.close_a, pa.close_c)
 	var work := DirectionalLight3D.new()
 	work.rotation_degrees = Vector3(-60, 30, 0)
 	work.light_energy = 0.0
@@ -1424,6 +1445,8 @@ func _look(arg: String) -> void:
 			alley.phone_light.power = 0.18
 		figure.get_node("Haze").visible = not v[0].contains("nohaze")
 		env.glow_enabled = not v[0].contains("noglow")
+		hud.visible = v[0].begins_with("menu")
+		hud.menu.visible = hud.visible
 		$Post.visible = not v[0].contains("nopost") if has_node("Post") else true
 		for i in 60:
 			await get_tree().process_frame

@@ -65,7 +65,7 @@ void fragment() {
 			float qb = dv * ov - c * c * dot(rd, o);
 			float qc = ov * ov - c * c * dot(o, o);
 			float disc = qb * qb - qa * qc;
-			if (disc <= 0.0) {
+			if (disc <= 0.0 || abs(qa) < 1e-6) {      // grazing the cone's rim exactly: a divide by zero
 				continue;
 			}
 			float s = sqrt(disc);
@@ -92,18 +92,25 @@ void fragment() {
 			// Fade towards the cone's rim, judged where the ray is deepest inside the beam
 			vec3 mid = o + rd * clamp(t0, a, b);
 			vec3 far_mid = o + rd * mix(a, b, 0.5);
-			float m = max(dot(normalize(mid), light_dir[i].xyz), dot(normalize(far_mid), light_dir[i].xyz));
+			// Not normalize(): a ray straight through the light gives a zero vector, and NaN
+			float m = max(dot(mid * inversesqrt(max(dot(mid, mid), 1e-8)), light_dir[i].xyz),
+					dot(far_mid * inversesqrt(max(dot(far_mid, far_mid), 1e-8)), light_dir[i].xyz));
 			edge = smoothstep(c, mix(c, 1.0, 0.75), m);
 		}
-		float h = sqrt(max(h2, 0.0) + light_col[i].w);
+		float h = sqrt(max(h2, 0.0) + max(light_col[i].w, 1e-4));
 		float integral = (atan((b - t0) / h) - atan((a - t0) / h)) / h;
 		float fade = 1.0 - h2 / (range * range);
 		// Henyey-Greenstein, g = 0.5: brighter looking into the light
-		float ct = dot(rd, normalize(light_pos[i].xyz - ro));
+		vec3 tl = light_pos[i].xyz - ro;
+		float ct = dot(rd, tl * inversesqrt(max(dot(tl, tl), 1e-8)));
 		float phase = 0.75 / pow(1.25 - ct, 1.5) * 0.35 + 0.2;
-		col += light_col[i].rgb * integral * fade * fade * edge * phase * sigma * scatter_gain * 20.0
+		vec3 add = light_col[i].rgb * integral * fade * fade * edge * phase * sigma * scatter_gain * 20.0
 				* exp(-sigma * max(a, 0.0));
+		if (!any(isnan(add)) && !any(isinf(add))) {
+			col += add;
+		}
 	}
-	ALBEDO = col;
+	// One bad pixel here turns black, and bloom then smears it into a visible block
+	ALBEDO = any(isnan(col)) || any(isinf(col)) ? amb * (1.0 - trans) : col;
 	ALPHA = 1.0 - trans;
 }

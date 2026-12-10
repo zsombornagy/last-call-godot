@@ -15,8 +15,8 @@ void fragment() {
 	float cover = 1.0 - smoothstep(wire - aa, wire + aa, dist);
 	// Far off the wires smear into a faint grey screen
 	cover = max(cover, clamp(aa / pitch, 0.0, 0.35));
-	ALBEDO = vec3(0.42, 0.43, 0.44);
-	METALLIC = 0.85;
-	ROUGHNESS = 0.32;
+	ALBEDO = vec3(0.2, 0.2, 0.21);
+	METALLIC = 0.6;
+	ROUGHNESS = 0.6;
 	ALPHA = cover;
 }

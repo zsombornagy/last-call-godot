@@ -25,7 +25,7 @@ var quality: OptionButton
 var resolution: OptionButton
 var rain: HSlider
 var volume: HSlider
-var fullscreen: CheckButton
+var fullscreen: Button
 var dot: ColorRect
 var _sub_tween: Tween
 
@@ -138,8 +138,12 @@ func _build_menu() -> void:
 	volume.value = 1.0
 	volume.value_changed.connect(func(v): volume_changed.emit(v))
 	_row(col, "Volume", volume)
-	fullscreen = CheckButton.new()
-	fullscreen.toggled.connect(func(on): fullscreen_changed.emit(on))
+	# A plain On / Off button: the stock switch was near invisible on the dark menu when off
+	fullscreen = Button.new()
+	fullscreen.toggle_mode = true
+	fullscreen.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	fullscreen.text = "Off"
+	fullscreen.toggled.connect(func(on): fullscreen.text = "On" if on else "Off"; fullscreen_changed.emit(on))
 	_row(col, "Fullscreen", fullscreen)
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 16)
@@ -151,7 +155,7 @@ func _build_menu() -> void:
 		_style(btn)
 		btn.pressed.connect(b[1])
 		buttons.add_child(btn)
-	var keys := _label("WASD move    Shift run    E use    F flashlight\nP photo mode    F3 frame rate    Esc pause", MEDIUM, 26, col)
+	var keys := _label("WASD move    Shift run    E use    F flashlight\nP photo mode    F3 frame rate    F11 fullscreen    Esc pause", MEDIUM, 26, col)
 	keys.modulate.a = 0.6
 
 
