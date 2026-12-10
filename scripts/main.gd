@@ -317,6 +317,9 @@ func set_quality(q: int) -> void:
 	RenderingServer.positional_soft_shadow_filter_set_quality(soft)
 	RenderingServer.directional_soft_shadow_filter_set_quality(soft)
 	env.glow_enabled = q >= 1
+	# Room in the shadow atlas: at 4096 the payphone's wide lamp got a slot so small its
+	# shadows came out in steps
+	get_viewport().positional_shadow_atlas_size = 8192 if q >= 2 else 4096
 
 
 func set_rain(v: float) -> void:
@@ -674,8 +677,8 @@ func _call() -> void:
 	_next_bolt = randf_range(5, 7)      # and again, while you are still on the line
 	await _wait(0.55)
 	await _say("run", -0.6)
-	# The cord goes slack; behind you, the shutter goes up
-	figure.torch_proof = false
+	# The cord goes slack; behind you, the shutter goes up. Your torch only starts to
+	# matter once you are off the phone and running
 	player.speed_scale = 1.0
 	player.tether_point = Vector3.INF
 	sound.one_shot_at("shutter", Vector3(-1.5, 1.5, 9.0), 6.0)
@@ -683,6 +686,7 @@ func _call() -> void:
 	await _say("shutter")
 	await _say("way_out")
 	sound.one_shot("phone_hangup", -2)
+	figure.torch_proof = false
 	if state == State.CALL:
 		state = State.CHASE
 		_next_bolt = randf_range(3, 6)
@@ -700,8 +704,9 @@ func _on_figure_vanished() -> void:
 	if near:
 		_caught()
 		return
-	# Your torch found it. That buys you a few seconds, no more: it is back further down
-	# the street, and the lightning keeps coming
+	# Your torch found it. That buys you a few seconds, once: it is back further down the
+	# street, the lightning keeps coming, and this time the light doesn't move it
+	figure.torch_proof = true
 	await _wait(randf_range(2.5, 4.0))
 	if state != State.CHASE or figure.present:
 		return
@@ -1026,6 +1031,13 @@ func _selftest(dir: String) -> void:
 	await _wait(2.4)
 	print("in call: ", state == State.CALL)
 	await _snap(dir + "/t4_call.png")
+	# As a player would: torch on, pointed down the street, for the whole call and chase
+	player.flashlight.visible = true
+	var torched := [0]
+	var count_torched := func() -> void:
+		if state == State.CHASE and figure.global_position.distance_to(player.global_position) > figure.keep_away + 1.0:
+			torched[0] += 1
+	figure.vanished.connect(count_torched)
 	# Try to walk off towards the street with the handset
 	player.face(Vector3(0.3, 1.5, -40))
 	Input.action_press("forward")
@@ -1067,9 +1079,12 @@ func _selftest(dir: String) -> void:
 			print("seen it ", snappedf(figure.global_position.distance_to(player.global_position), 0.1), " m away at ", snappedf(guard, 0.1), " s")
 			await _snap(dir + "/t6_closer_%d.png" % sightings)
 		was_seen = figure.visible
+	figure.vanished.disconnect(count_torched)
+	print("torch drove it off ", torched[0], " time(s), then it came anyway (", sightings, " sightings)")
 	while state != State.PLAY:
 		await get_tree().process_frame
 	await _wait(2.0)
+	player.flashlight.visible = false
 	print("caught and reset: ", player.global_position.distance_to(START.origin) < 0.5, ", ringing again: ", sound.phone.playing)
 	# Run for the street and try to slip round the end of the wall
 	player.global_position = Vector3(0, 0.05, -36)

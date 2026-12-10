@@ -376,8 +376,9 @@ func build_payphone(parent: Node, xform: Transform3D) -> Node3D:
 	sp.spot_range = 6.5
 	sp.light_color = TUBE
 	sp.light_energy = 6.0
-	sp.light_size = 0.15
+	sp.light_size = 0.5        # a metre-long tube: soft shadows, not hard pixel steps
 	sp.shadow_enabled = true
+	sp.shadow_blur = 1.5
 	sp.light_volumetric_fog_energy = 0.9
 	lamp.add_light(sp)
 	var om := OmniLight3D.new()
